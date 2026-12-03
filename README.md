@@ -1,5 +1,7 @@
 # GitEx ![Integration tests passing](https://img.shields.io/github/actions/workflow/status/kieranpotts/gitex/integration.yaml?branch=dev&style=flat-square&label=tests&labelColor=%23333333&color=%23008800&cacheSeconds=86400)
 
+<!-- Agents MUST read `./AGENTS.md`. This document is primarily for humans. -->
+
 GitEx is a suite of useful Git extensions – things like `git sync`, `git amend`,
 `git squash`, `git fixup`, and `git undo`.
 
