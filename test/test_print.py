@@ -23,7 +23,7 @@ PLAIN_STDERR = (
 )
 
 # Commands that parse their own options. These are tested in their own suites.
-CUSTOM_PARSERS = {"git-author", "git-br", "git-orphan", "gitex"}
+CUSTOM_PARSERS = {"git-author", "git-br", "git-delete", "git-orphan", "gitex"}
 
 
 def commands_without_options():

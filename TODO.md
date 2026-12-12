@@ -39,8 +39,7 @@ each command.
 - [x] `git orphan`
 - [x] `git co`
 - [x] `git sw`
-- [ ] `git delete` (The draft rejects any argument before reading the branch 
-                   name, and uses Bash array syntax.)
+- [x] `git delete`
 - [ ] `git fell`
 - [ ] `git branches`
 - [ ] `git tracking`

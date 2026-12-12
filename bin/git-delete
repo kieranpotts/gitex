@@ -2,15 +2,25 @@
 set -eu
 
 #
-# git-delete - Delete a local branch, but only if it's changes have
-# been merged elsewhere.
+# git-delete - Delete a local branch, but only if its changes have been merged
+# elsewhere.
 #
-# This is a safe delete operation. It will not, by default, force-delete local
-# branches, but instead prompt for user confirmation if the branch contains
-# work that is not merged elsewhere. Upstream branches are not deleted.
+# This is a safe delete operation. The branch is deleted only if it is fully
+# merged into its upstream branch, or into HEAD if it has no upstream. If it is
+# not fully merged, the user is warned and asked to confirm before the branch
+# is force-deleted. The upstream branch, if any, is not deleted.
+#
+# If the branch name is not inputted, the user is shown a numbered list of the
+# local branches, most-recently-committed first, and prompted to pick one. The
+# list leaves out `main`, `master`, and any branch that is checked out in a
+# worktree. (A branch that is checked out in a worktree cannot be deleted.)
 #
 # Usage:
 #   $ git delete [<branch>] [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -18,96 +28,213 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git delete [<branch>] [--no-color]
+
+Delete a local branch, but only if its changes have been merged elsewhere.
+If the branch is not fully merged, ask before force-deleting it. If no
+branch is given, pick one from a list of branches available for deletion.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git delete feature/login
+  $ git delete
+EOF
+}
+
+# Print the names of the local branches that may be offered for deletion, one
+# per line, most-recently-committed first. Branches checked out in a worktree,
+# plus `main` and `master`, are left out.
+_list_candidates() {
+  candidate_refs="$(git for-each-ref --sort=-committerdate \
+    --format='%(if)%(worktreepath)%(then)%(else)%(refname:lstrip=2)%(end)' \
+    refs/heads/)"
+
+  while IFS= read -r candidate_name; do
+    case "${candidate_name}" in
+      ''|main|master) ;;
+      *) printf '%s\n' "${candidate_name}" ;;
+    esac
+  done <<EOF
+${candidate_refs}
+EOF
+
+  return 0
+}
+
+# Show a numbered list of candidate branches, and prompt the user to pick one.
+# Set `selected_branch` to the chosen branch name.
+_select_branch() {
+  selected_branch=""
+  select_names="$(_list_candidates)"
+
+  if [ -z "${select_names}" ]; then
+    print_error "There are no branches to delete."
+    print_hint "Branches checked out in a worktree, main, and master are not listed."
+    return 1
+  fi
+
+  select_index=0
+  while IFS= read -r select_name; do
+    select_index=$((select_index + 1))
+    printf '%3d) %s\n' "${select_index}" "${select_name}"
+  done <<EOF
+${select_names}
+EOF
+
+  print_prompt "Number of the branch to delete:"
+  select_choice=""
+  read -r select_choice || true
+
+  if [ -z "${select_choice}" ]; then
+    print_error "No branch selected."
+    return 1
+  fi
+
+  # Accept digits only, then strip any leading zeros. The choice is compared
+  # with each list number as a string, so a huge number cannot overflow.
+  case "${select_choice}" in
+    *[!0-9]*)
+      print_error "'${select_choice}' is not a number from the list."
+      return 1
+      ;;
+  esac
+  select_number="${select_choice#"${select_choice%%[!0]*}"}"
+
+  select_index=0
+  while IFS= read -r select_name; do
+    select_index=$((select_index + 1))
+    if [ "${select_index}" = "${select_number}" ]; then
+      selected_branch="${select_name}"
+    fi
+  done <<EOF
+${select_names}
+EOF
+
+  if [ -z "${selected_branch}" ]; then
+    print_error "'${select_choice}' is not a number from the list."
+    return 1
+  fi
+
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  branch=""
+  has_branch=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_branch}" = false ]; then
+          branch="$1"
+          has_branch=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-delete accepts no arguments other than --no-color."
+  # An empty argument must not fall through to the interactive list.
+  if [ "${has_branch}" = true ] && [ -z "${branch}" ] && [ -z "${usage_error}" ]; then
+    usage_error="Branch name cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git delete --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  # Was the target branch provided as a option?
-  branch="${1}"
-
-  # If not, let the user select from a list.
-  if [ -z "${branch}" ]; then
-
-    branches=$(git for-each-ref --sort='-authordate:iso8601' --format='%(refname)' refs/heads/)
-
-    # TODO:
-    # Remove main, master and current branch from list of available branches to delete.
-
-    set -- "${branches}"
-    i=0
-    for branch_name
-    do
-      # Remove refs/heads/ from start of branch name
-      branch_name=$(echo "${branch_name}" | sed 's|refs/heads/||')
-      printf "%s - %s\n" "${i}" "${branch_name}"
-      i=$((i + 1))
-    done
-
-    print_prompt "Number of the branch to delete:"
-    read -r index
-
-    if [ -z "${index}" ]; then
-      print_error "No branch selected."
-      exit 1
+  # If no branch was named. Let the user pick one from a list.
+  if [ "${has_branch}" = false ]; then
+    if ! _select_branch; then
+      return 1
     fi
-
-    # Remove refs/heads/ from start of branch name
-    branch=${branches[index]:11}
-
+    branch="${selected_branch}"
   fi
 
-  # Attempt to delete the local branch. Silence non-error output and capture
-  # errors. Respond to errors by asking the user if they want to try a force-delete.
-  git branch --quiet --delete "${branch}" 2> /dev/null
-  EXIT_CODE_1=$?
-
-  if [ ${EXIT_CODE_1} -eq 1 ]; then
-
-    print_warning "Failed to delete branch '${branch}'. It may contain commits that are not merged elsewhere."
-    print_hint "Force-deleting it risks permanently losing commits that don't exist in the history of any other local branch."
-    print_prompt "Force delete? [y/N]"
-    read -r choice
-
-    case "${choice}" in
-      y|Y )
-        # Hide all errors from these commands. Basically, if these fail, the
-        # branch almost certainly does not exist or is somehow protected from
-        # deletion (for example, it is the current checked out branch).
-        git branch --quiet --delete --force "${branch}" 2> /dev/null
-        print_success "Deleted branch '${branch}'."
-        ;;
-
-      * )
-        print_info "Aborted. Nothing was changed."
-        ;;
-    esac
-
-  else
-    print_success "Deleted branch '${branch}'."
+  # The branch must exist locally.
+  if ! git show-ref --verify --quiet "refs/heads/${branch}"; then
+    print_error "Branch '${branch}' does not exist."
+    print_hint "Only local branches can be deleted. Run 'git branch' to list them."
+    return 1
   fi
+
+  # Git refuses to delete a branch that is checked out in a worktree.
+  worktree_path="$(git for-each-ref --format='%(worktreepath)' "refs/heads/${branch}")"
+  if [ -n "${worktree_path}" ]; then
+    print_error "Branch '${branch}' is checked out at '${worktree_path}'."
+    print_hint "Switch that worktree to another branch first."
+    return 1
+  fi
+
+  # Record the branch tip, so that the user can restore the branch later.
+  tip="$(git rev-parse --short "refs/heads/${branch}")"
+
+  # Attempt a safe delete. Git's own error is silenced, because it advises
+  # `git branch -D`, which this script offers below.
+  if git branch --quiet --delete "${branch}" 2>/dev/null; then
+    print_success "Deleted branch '${branch}' (was ${tip})."
+    return 0
+  fi
+
+  # The safe delete failed, so the branch has commits that are not merged
+  # into its upstream, or into HEAD if it has no upstream.
+  print_warning "Branch '${branch}' is not fully merged."
+  print_hint "Force-deleting it may lose commits that are not in any other branch."
+  print_prompt "Force-delete branch '${branch}'? [y/N]"
+  answer=""
+  read -r answer || true
+
+  case "${answer}" in
+    y|Y|yes|Yes|YES) ;;
+    *)
+      print_info "Aborted. Nothing was changed."
+      return 1
+      ;;
+  esac
+
+  if ! git branch --quiet --delete --force "${branch}"; then
+    print_error "Failed to delete branch '${branch}'."
+    return 1
+  fi
+
+  print_success "Deleted branch '${branch}' (was ${tip})."
+  print_hint "To restore it, run 'git branch ${branch} ${tip}'."
 }
 
 main "$@"
