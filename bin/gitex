@@ -61,6 +61,9 @@ GitEx commands:
   git delete [<branch>] [--no-color]
     Delete a local branch, if its changes have been merged elsewhere.
 
+  git fell [<branch>] [--no-color]
+    Delete all local branches merged into the default or given branch.
+
   git orphan [<branch>] [--fresh] [--no-color]
     Create a branch with no parent commits, and switch to it.
 

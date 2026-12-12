@@ -22,7 +22,7 @@ All commands except `git cl`, `git co`, and `git sw` accept the `--no-color` opt
 
 - [`git delete`](./git-delete.md) ✅: Delete a local branch, but only if its changes have been merged elsewhere. Otherwise, prompt for confirmation before force-deleting it.
 
-- [`git fell`](./git-fell.md): Delete any branches that have already been merged into the default branch or the specified branch.
+- [`git fell`](./git-fell.md) ✅: Delete all the local branches that have already been merged into the default branch or the specified branch.
 
 - [`git branches`](./git-branches.md): List all branches by order of last commit.
 

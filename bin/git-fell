@@ -2,27 +2,35 @@
 set -eu
 
 #
-# git-fell - Delete any branches that have already been merged into
-# the default branch or the specified branch.
+# git-fell - Delete all the local branches that have already been merged into
+# the default branch, or into the specified branch.
 #
-# It works like this:
+# A branch counts as merged if its tip commit is reachable from the target
+# branch, so none of its commits can be lost by deleting it. Each merged branch
+# is deleted, and the commit it pointed to is printed, so that it can be
+# restored.
 #
-# 1. Get a list of branches that have been merged into the specified branch,
-#    falling back on the default branch if there are no options.
-# 2. Use `grep -v` to print a list of branch names that DO NOT match the
-#    name of the target branch branch.
-# 3. Pipe this to `xargs`, which takes the standard input and executes the
-#    command `git branch --delete` for each line.
-# 4. In the event that all branches have been merged, the `branch --delete`
-#    operation will error with the message "fatal: branch name required".
-#    We can safely silence this output to stderr.
+# The target branch may be a local branch, or a remote-tracking branch such as
+# `origin/main`. If no branch is named, the default branch is used. That is the
+# branch that the local `origin/HEAD` ref points to or, if that ref is not set,
+# a local `main` or `master` branch. The remote is not contacted. To update a
+# stale `origin/HEAD`, run `git remote set-head origin --auto`.
 #
-# This alias does not delete any corresponding upstream branches. This would
-# be a too-dangerous operation to automate, in case there are other shared
-# mainline tracks besides the default branch.
+# Some branches are never deleted: the target branch itself, the default
+# branch, `main`, `master`, and any branch that is checked out in a worktree.
+# The mainline branches are protected because they are often merged into each
+# other, eg. `main` into `develop`.
+#
+# Upstream branches are not deleted. That would be too dangerous an operation
+# to automate, in case there are other shared mainline tracks besides the
+# default branch.
 #
 # Usage:
 #   $ git fell [<branch>] [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -35,40 +43,194 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git fell [<branch>] [--no-color]
+
+Delete all the local branches that have already been merged into the given
+branch or, if no branch is given, into the default branch. The target branch,
+the default branch, main, master, and branches checked out in a worktree are
+never deleted. Upstream branches are not deleted.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git fell
+  $ git fell develop
+  $ git fell origin/main
+EOF
+}
+
+# Print the name of the default branch. Read it from the local `origin/HEAD`
+# ref or, if that is not set, fall back on a local `main` or `master` branch.
+# Return 1 if the default branch cannot be determined.
+_default_branch() {
+  default_head="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+  if [ -n "${default_head}" ]; then
+    printf '%s\n' "${default_head#origin/}"
+    return 0
+  fi
+
+  for default_candidate in main master; do
+    if git show-ref --verify --quiet "refs/heads/${default_candidate}"; then
+      printf '%s\n' "${default_candidate}"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+# Print the full ref name of the given branch, preferring a local branch over
+# a remote-tracking branch of the same name. Return 1 if neither exists.
+_resolve_branch() {
+  if git show-ref --verify --quiet "refs/heads/$1"; then
+    printf 'refs/heads/%s\n' "$1"
+    return 0
+  fi
+
+  if git show-ref --verify --quiet "refs/remotes/$1"; then
+    printf 'refs/remotes/%s\n' "$1"
+    return 0
+  fi
+
+  return 1
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  branch=""
+  has_branch=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_branch}" = false ]; then
+          branch="$1"
+          has_branch=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-fell accepts no arguments other than --no-color."
+  # An empty argument must not fall back on the default branch.
+  if [ "${has_branch}" = true ] && [ -z "${branch}" ] && [ -z "${usage_error}" ]; then
+    usage_error="Branch name cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git fell --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  # git branch --merged "${1:-$(git default)}" | grep -vE '^\*|master|main|dev' | xargs -r git branch -d
+  # The default branch is protected even when another target is named, so
+  # find it first. It is empty if it cannot be determined.
+  default_branch="$(_default_branch || true)"
 
-  # Get default branch (see `default` Git alias).
-  git remote set-head origin --auto > /dev/null
-  DEFAULT=$(git symbolic-ref refs/remotes/origin/HEAD | sed 's@^refs/remotes/origin/@@')
+  if [ "${has_branch}" = false ]; then
+    if [ -z "${default_branch}" ]; then
+      print_error "Cannot determine the default branch."
+      print_hint "Name the target branch, eg. 'git fell main', or run 'git remote set-head origin --auto'."
+      return 1
+    fi
+    branch="${default_branch}"
 
-  git branch --merged "${1-${DEFAULT}}" | grep --invert-match " ${1-${DEFAULT}}$" | xargs git branch --delete 2> /dev/null
+    # Fall back on the remote-tracking branch if there is no local copy of
+    # the default branch.
+    if ! git show-ref --verify --quiet "refs/heads/${branch}" \
+      && git show-ref --verify --quiet "refs/remotes/origin/${branch}"; then
+      branch="origin/${branch}"
+    fi
+  fi
+
+  # The target branch must exist, locally or as a remote-tracking branch.
+  if ! target_ref="$(_resolve_branch "${branch}")"; then
+    print_error "Branch '${branch}' does not exist."
+    print_hint "Run 'git branch --all' to list the local and remote-tracking branches."
+    return 1
+  fi
+
+  # The local branch that shares the target's name is protected. For a
+  # remote-tracking target, eg. `origin/develop`, that is `develop`.
+  case "${target_ref}" in
+    refs/heads/*) target_local="${branch}" ;;
+    *) target_local="${branch#*/}" ;;
+  esac
+
+  # List the local branches that are merged into the target. Leave out any
+  # branch that is checked out in a worktree, because Git refuses to delete it.
+  merged_names="$(git for-each-ref --merged="${target_ref}" \
+    --format='%(if)%(worktreepath)%(then)%(else)%(refname:lstrip=2)%(end)' \
+    refs/heads/)"
+
+  deleted_count=0
+  failed=false
+
+  while IFS= read -r merged_name; do
+    case "${merged_name}" in
+      ''|main|master) continue ;;
+    esac
+    if [ "${merged_name}" = "${target_local}" ] || [ "${merged_name}" = "${default_branch}" ]; then
+      continue
+    fi
+
+    merged_tip="$(git rev-parse --short "refs/heads/${merged_name}")"
+
+    # Force the delete. `git branch --delete` checks whether the branch is
+    # merged into its upstream, or into HEAD, rather than into the target. The
+    # branch is known to be merged into the target, so no commits are lost.
+    if git branch --quiet --delete --force "${merged_name}"; then
+      print_success "Deleted branch '${merged_name}' (was ${merged_tip})."
+      deleted_count=$((deleted_count + 1))
+    else
+      print_error "Failed to delete branch '${merged_name}'."
+      failed=true
+    fi
+  done <<EOF
+${merged_names}
+EOF
+
+  if [ "${failed}" = true ]; then
+    return 1
+  fi
+
+  if [ "${deleted_count}" -eq 0 ]; then
+    print_info "No branches to delete. None are merged into '${branch}'."
+  fi
+
+  return 0
 }
 
 main "$@"

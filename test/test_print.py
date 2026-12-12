@@ -29,6 +29,7 @@ CUSTOM_PARSERS = {
     "git-bump",
     "git-delete",
     "git-epic",
+    "git-fell",
     "git-integrate",
     "git-orphan",
     "git-release",

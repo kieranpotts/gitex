@@ -40,7 +40,7 @@ each command.
 - [x] `git co`
 - [x] `git sw`
 - [x] `git delete`
-- [ ] `git fell`
+- [x] `git fell`
 - [ ] `git branches`
 - [ ] `git tracking`
 - [ ] `git current`
