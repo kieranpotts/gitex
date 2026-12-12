@@ -23,7 +23,18 @@ PLAIN_STDERR = (
 )
 
 # Commands that parse their own options. These are tested in their own suites.
-CUSTOM_PARSERS = {"git-author", "git-br", "git-delete", "git-orphan", "gitex"}
+CUSTOM_PARSERS = {
+    "git-author",
+    "git-br",
+    "git-bump",
+    "git-delete",
+    "git-epic",
+    "git-integrate",
+    "git-orphan",
+    "git-release",
+    "git-temp",
+    "gitex",
+}
 
 
 def commands_without_options():
@@ -189,7 +200,7 @@ class TestNoColorOption:
     def test_commands_are_found(self):
         """Test that the command list is not empty, so the tests below run."""
 
-        assert len(commands_without_options()) >= 50
+        assert len(commands_without_options()) >= 40
 
     @pytest.mark.parametrize("command", commands_without_options())
     def test_force_color_applies(self, repo, command):
