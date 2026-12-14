@@ -2,17 +2,10 @@
 set -eu
 
 #
-# git-changes - Show the changes introduced in a specified commit, or
-# introduced to the working directory (including untracked files) plus
-# staging index since the last commit.
+# git-changes - Summarize uncommitted changes or the changes in one commit.
 #
-# See also `git-staged`, which lists only staged changes, and `git-working`,
-# which lists only unstaged/working changes.
-#
-# If a commit hash is provided as an input option, this command will instead
-# list all the files that were committed with changes in the given commit. See
-# also `git-last`, which is a shortcut for showing the changes introduced in
-# the last commit.
+# Show the net change since HEAD and list untracked files separately.
+# For a merge commit, compare with its first parent.
 #
 # Usage:
 #   $ git changes [<ref>] [--no-color]
@@ -22,40 +15,40 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+# shellcheck source=../lib/log.sh
+. "$(dirname "$0")/../lib/log.sh"
 
 main() {
-  unexpected=""
-  has_unexpected=false
+  log_setup changes ref "$@"
+  if [ -n "${log_value}" ]; then
+    if ! commit=$(git rev-parse --verify --quiet --end-of-options "${log_value}^{commit}" 2>/dev/null); then
+      print_error "Cannot resolve '${log_value}' to a commit."
+      print_hint "Specify a commit hash, branch, or tag."
+      return 1
+    fi
+    log_git --no-pager log -1 --format= --stat --root --first-parent \
+      "${commit}" --
+    return 0
+  fi
 
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --no-color)
-        disable_color
-        ;;
-      *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
-        fi
-        ;;
-    esac
-    shift
-  done
-
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-changes accepts no arguments other than --no-color."
+  if [ "$(git rev-parse --is-inside-work-tree)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git changes' from a working tree or specify a commit."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  if [ -z "${1}" ]; then
-    git diff --stat HEAD
-  else
-    # shellcheck disable=SC2140
-    git diff --stat "$1^".."$1"
+  # Before the first commit, compare the working tree with the empty tree.
+  if ! base=$(git rev-parse --verify HEAD 2>/dev/null); then
+    base=$(git hash-object -t tree /dev/null)
   fi
+  log_git --no-pager diff --stat "${base}" --
+
+  # Git quotes unusual names, so each untracked file occupies one line.
+  untracked=$(git ls-files --others --exclude-standard --full-name -- ':/')
+  if [ -n "${untracked}" ]; then
+    printf '%s\n' "${untracked}" | sed 's/^/?? /'
+  fi
+  return 0
 }
 
 main "$@"

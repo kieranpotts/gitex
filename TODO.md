@@ -106,7 +106,7 @@ each command.
 - [ ] `git graph`
 - [ ] `git last`
 - [ ] `git filelog`
-- [ ] `git changes`
+- [x] `git changes`
 - [ ] `git fetched`
 - [x] `git author`
 - [x] `git contrib`
