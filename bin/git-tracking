@@ -2,8 +2,15 @@
 set -eu
 
 #
-# git-tracking - Same as `git branches` but also shows the names of
-# the tracked upstream branches.
+# git-tracking - Same as `git branches` but also shows the names of the tracked
+# upstream branches.
+#
+# All the local branches are listed, by order of last commit, as for
+# `git branches`. Beside each branch that tracks an upstream branch is the name
+# of that upstream branch, and how far the two have diverged, as shown by
+# `git branch -vv`, eg. `[ahead 1, behind 2]`. An upstream branch that no
+# longer exists is shown as `[gone]`. Branches that track nothing are listed
+# without an upstream.
 #
 # Use `git upstream` to get only the name of the upstream branch that is
 # tracked by the current checked-out downstream branch.
@@ -42,10 +49,51 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  # Sort by last commit date, newest first.
-  git for-each-ref --sort='-authordate:iso8601' --format='  %(color:green)%(authordate:relative)%09%(color:white)%(refname:short) %(color:cyan)➔ %(upstream:short)' refs/heads
+  # List the date of each branch's last commit, and the name of each branch
+  # that tracks an upstream branch, separated by a tab. A branch name cannot
+  # contain a tab.
+  columns="$(git for-each-ref \
+    --format='%(committerdate:relative)%09%(if)%(upstream)%(then)%(refname:lstrip=2)%(end)' \
+    refs/heads/)"
+
+  # A repository with no commits has no branches, so there is nothing to list.
+  if [ -z "${columns}" ]; then
+    return 0
+  fi
+
+  # Find the widest date, so that the branch names line up, and the widest
+  # name of a tracking branch, so that the upstream names line up. Each width
+  # is counted in bytes, which is never less than the width on screen, so that
+  # the columns line up whatever the characters and the shell.
+  widths="$(printf '%s\n' "${columns}" | LC_ALL=C awk -F '\t' '
+    length($1) > date_width { date_width = length($1) }
+    length($2) > name_width { name_width = length($2) }
+    END { print date_width + 0, name_width + 0 }
+  ')"
+  date_width="${widths% *}"
+  name_width="${widths#* }"
+
+  # Git colors the output itself, by the same rules as the GitEx messages.
+  if color_enabled 1; then
+    color_mode=always
+  else
+    color_mode=never
+  fi
+
+  # The last sort key is the primary one, so sort by the date of the last
+  # commit, newest first, then by name.
+  git for-each-ref \
+    --color="${color_mode}" \
+    --sort=refname \
+    --sort=-committerdate \
+    --format="%(if)%(HEAD)%(then)*%(else)%(if)%(worktreepath)%(then)+%(else) %(end)%(end) %(color:green)%(align:${date_width})%(committerdate:relative)%(end)%(color:reset)  %(if)%(upstream)%(then)%(align:${name_width})%(refname:lstrip=2)%(end)  %(color:cyan)%(upstream:short)%(color:reset)%(if)%(upstream:track)%(then) %(upstream:track)%(end)%(else)%(refname:lstrip=2)%(end)" \
+    refs/heads/
 }
 
 main "$@"

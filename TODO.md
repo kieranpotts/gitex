@@ -42,7 +42,7 @@ each command.
 - [x] `git delete`
 - [x] `git fell`
 - [x] `git branches`
-- [ ] `git tracking`
+- [x] `git tracking`
 - [ ] `git current`
 - [ ] `git default`
 - [x] `git backup`
