@@ -2,11 +2,32 @@
 set -eu
 
 #
-# git-backup - Create a backup of the current branch or another
-# specified branch.
+# git-backup - Create a backup of the current branch or another specified
+# branch.
+#
+# The backup is a new local branch, named `backup/<branch>`, that points to the
+# same commit as the branch that is backed up. Nothing else is changed. The
+# checked-out branch, the index, and the working tree are left as they are, and
+# the backup branch does not track any upstream branch.
+#
+# This is useful before an operation that rewrites history, such as a rebase or
+# a squash. If the operation goes wrong, the branch can easily be restored from
+# its backup, eg. with `git reset --hard backup/<branch>`.
+#
+# An existing backup is never overwritten. If `backup/<branch>` already exists,
+# the command fails, and the old backup must be deleted before a new one can be
+# made.
+#
+# Only local branches can be backed up. If no branch is named, the current
+# branch is backed up. The command fails if `HEAD` is detached, or if the
+# current branch has no commits yet.
 #
 # Usage:
 #   $ git backup [<branch>] [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -14,42 +35,126 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git backup [<branch>] [--no-color]
+
+Create a backup of the current branch or another specified branch. The
+backup is a new branch named backup/<branch>, which points to the same
+commit. An existing backup is never overwritten.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git backup
+  $ git backup feature/login
+EOF
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  branch=""
+  has_branch=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_branch}" = false ]; then
+          branch="$1"
+          has_branch=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-backup accepts no arguments other than --no-color."
+  # An empty argument must not fall back on the current branch.
+  if [ "${has_branch}" = true ] && [ -z "${branch}" ] && [ -z "${usage_error}" ]; then
+    usage_error="Branch name cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git backup --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  branch="${1}"
-
-  # Default to the current branch.
-  if [ -z "${branch}" ]; then
-    branch=$(git branch --show-current)
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
 
-  git branch "backup/${branch}" "${branch}"
-  print_info "Created branch 'backup/${branch}'."
+  # Default to the current branch. Strip the prefix by hand, rather than with
+  # `--short`, which would print `heads/<branch>` if a tag had the same name as
+  # the branch.
+  if [ "${has_branch}" = false ]; then
+    if ! head_ref="$(git symbolic-ref --quiet HEAD 2>/dev/null)"; then
+      print_error "HEAD is detached, so no branch is checked out."
+      print_hint "Name the branch to back up, eg. 'git backup main'."
+      return 1
+    fi
+    branch="${head_ref#refs/heads/}"
+
+    # A new branch has no commits, so there is nothing to back up.
+    if ! git show-ref --verify --quiet "refs/heads/${branch}"; then
+      print_error "Branch '${branch}' has no commits to back up."
+      return 1
+    fi
+  fi
+
+  # The branch must exist locally.
+  if ! git show-ref --verify --quiet "refs/heads/${branch}"; then
+    print_error "Branch '${branch}' does not exist."
+    print_hint "Only local branches can be backed up. Run 'git branch' to list them."
+    return 1
+  fi
+
+  backup="backup/${branch}"
+
+  # Never overwrite an earlier backup.
+  if git show-ref --verify --quiet "refs/heads/${backup}"; then
+    backup_tip="$(git rev-parse --short "refs/heads/${backup}")"
+    print_error "Backup branch '${backup}' already exists (at ${backup_tip})."
+    print_hint "Run 'git branch -D ${backup}' to delete it, then try again."
+    return 1
+  fi
+
+  tip="$(git rev-parse --short "refs/heads/${branch}")"
+
+  # Start from the full ref name, so that a tag with the same name as the
+  # branch cannot be picked instead. Do not track the backed-up branch, even if
+  # `branch.autoSetupMerge` is set to `always`.
+  if ! git branch --no-track "${backup}" "refs/heads/${branch}"; then
+    print_error "Failed to create backup branch '${backup}'."
+    return 1
+  fi
+
+  print_success "Backed up branch '${branch}' to '${backup}' (at ${tip})."
 }
 
 main "$@"

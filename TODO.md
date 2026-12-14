@@ -45,7 +45,7 @@ each command.
 - [ ] `git tracking`
 - [ ] `git current`
 - [ ] `git default`
-- [ ] `git backup`
+- [x] `git backup`
 
 ## Tagging
 - [ ] `git tags`
