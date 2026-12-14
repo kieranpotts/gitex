@@ -2,39 +2,30 @@
 set -eu
 
 #
-# git-default - Show the name of the default branch, as configured in
-# the upstream "origin" repo.
+# git-default - Show the name of the default branch, as configured in the
+# upstream "origin" repo.
+#
+# Prints the name of the branch that the local `origin/HEAD` ref points to, and
+# nothing else, so that the output can be captured by scripts, eg.
+# `branch="$(git default)"`. The name is never colored.
+#
+# The remote is not contacted, so the answer can be out of date. `origin/HEAD`
+# is set when the repository is cloned, and it is not updated by `git fetch`
+# or `git pull`. If the default branch is later changed in the upstream
+# repository, or if the repository was not cloned but had the "origin" remote
+# added by hand, then run the following command to look up the default branch
+# on the remote and update `origin/HEAD`.
+#
+#   $ git remote set-head origin --auto
+#
+# The command fails if `origin/HEAD` is not set. It does not guess the default
+# branch from the names of the local branches.
+#
+# See also the `git current` alias, which returns the name of the current
+# branch.
 #
 # Usage:
 #   $ git default [--no-color]
-#
-# This alias parses the local `origin/HEAD` reference, which points to the
-# name of the default branch in the upstream "origin" repository.
-#
-# WARNING: The `origin/HEAD` ref can become out-of-date. It is set when you
-# `git clone` the upstream repository, and is not subsequently updated - it
-# is not changed by commands like `git fetch` or `git remote update`.
-# Therefore, if the default branch is subsequently changed in the reference
-# repository, it will need to be manually updated in all the clones for
-# this alias to work correctly.
-#
-# The easiest way to update the `origin/HEAD` ref is to run the following
-# command in the local repository. This command updates local knowledge of
-# what the remote considers to be the default branch.
-#
-#   $ git remote set-head origin --auto|-a
-#
-# (NOTE: Prior to Git v1.8, the above command could set the `origin/HEAD` ref
-# incorrectly, due to potential ambiguity over what is the default branch when
-# the upstream `HEAD` references a commit SHA that is at the tip of more than
-# one branch. This issue is now resolved in Git and we can rely on `git clone`
-# and the above command setting `origin/HEAD` correctly in clones.)
-#
-# Alternatively, you can manually edit your `.git/refs/remotes/origin/HEAD`
-# file. If your default branch is named "dev", the contents of this file
-# should be:
-#
-#   ref: refs/remotes/origin/dev
 #
 # Dependencies: (none)
 #
@@ -70,12 +61,34 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git rev-parse --abbrev-ref --symbolic-full-name origin/HEAD | sed 's@^origin/@@'
+  # Read the ref that `origin/HEAD` points to. This fails if `origin/HEAD` does
+  # not exist, or if it is a plain ref that holds a commit hash.
+  default_ref="$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null || true)"
 
-  # git remote set-head origin --auto > /dev/null
-  # git symbolic-ref refs/remotes/origin/HEAD | sed 's@^refs/remotes/origin/@@'
+  # Strip the prefix by hand, rather than with `--short`, which would print
+  # `remotes/origin/<branch>` if a local branch were named `origin/<branch>`.
+  case "${default_ref}" in
+    refs/remotes/origin/?*)
+      printf '%s\n' "${default_ref#refs/remotes/origin/}"
+      return 0
+      ;;
+  esac
+
+  if ! git remote get-url origin >/dev/null 2>&1; then
+    print_error "No remote named 'origin' exists."
+    print_hint "Run 'git remote add origin <url>' to add it."
+    return 1
+  fi
+
+  print_error "The default branch of 'origin' is not known."
+  print_hint "Run 'git remote set-head origin --auto' to look it up on the remote."
+  return 1
 }
 
 main "$@"

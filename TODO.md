@@ -1,6 +1,6 @@
 # GitEx Implementation Roadmap
 
-This checklist tracks the implementation status of the GitEx commands as 
+This checklist tracks the implementation status of the GitEx commands as
 defined in the usage documentation.
 
 ## Status
@@ -44,7 +44,7 @@ each command.
 - [x] `git branches`
 - [x] `git tracking`
 - [x] `git current`
-- [ ] `git default`
+- [x] `git default`
 - [x] `git backup`
 
 ## Tagging
