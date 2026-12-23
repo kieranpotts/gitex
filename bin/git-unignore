@@ -2,14 +2,29 @@
 set -eu
 
 #
-# git-unignore - Stop ignoring changes made to a file.
+# git-unignore - Stop ignoring local changes to tracked files, by clearing
+# their "assume unchanged" mark in the staging index. This is an alias for
+# `git update-index --no-assume-unchanged` and the opposite of the
+# `git ignore` alias.
 #
-# This command is the opposite of `git ignore`. Use `git ignored` to see a list
-# of file paths that are currently ignored, and which can therefore be
-# unignored.
+# Git checks the files for changes again, so changes made to them are shown by
+# `git status` and are staged by `git add`, as before they were ignored.
+#
+# The path is relative to the current directory, as for `git add`, and it may
+# be a file, a directory, or a glob pattern. The mark is cleared from every
+# ignored file at the path. Tracked files at the path that are not ignored are
+# left as they are, and they are not counted. Use `git unignore :/` to unignore
+# every file in the working tree.
+#
+# Use `git ignored` to list all the files whose changes are currently ignored,
+# and which can therefore be unignored.
 #
 # Usage:
 #   $ git unignore <path> [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -17,43 +32,138 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git unignore <path> [--no-color]
+
+Stop ignoring local changes to tracked files, by clearing their "assume
+unchanged" mark in the staging index. This is an alias for
+'git update-index --no-assume-unchanged', and the opposite of 'git ignore'.
+Changes to the files are shown by 'git status', and staged by 'git add',
+again. Use 'git ignored' to list the files whose changes are ignored.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git unignore .env
+  $ git unignore config
+  $ git unignore '*.local.yml'
+  $ git unignore :/
+EOF
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  path=""
+  has_path=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_path}" = false ]; then
+          path="$1"
+          has_path=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-unignore accepts no arguments other than --no-color."
+  # A path is required, as for `git ignore`.
+  if [ "${has_path}" = false ] && [ -z "${usage_error}" ]; then
+    usage_error="A path is required."
+  fi
+
+  if [ "${has_path}" = true ] && [ -z "${path}" ] && [ -z "${usage_error}" ]; then
+    usage_error="Path cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git unignore --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  file="${1}"
-
-  if [ -z "${file}" ]; then
-    print_error "A file path is required."
-    exit 1
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
 
-  # Reference:
-  # https://mirrors.edge.kernel.org/pub/software/scm/git/docs/git-update-index.html
-  git update-index --no-assume-unchanged "${file}"
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git unignore' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
+
+  # Match the path against the tracked files with `git ls-files`, which
+  # accepts a directory or a glob pattern. Each file is listed on its own line,
+  # relative to the current directory, with a one-letter tag that is a
+  # lowercase letter if the file is marked "assume unchanged". A path with
+  # unusual characters is quoted, so it never contains a newline. Git's own
+  # error messages, eg. for a path outside the repository, are passed through
+  # to the user.
+  if ! entries="$(git ls-files -v -- "${path}")"; then
+    print_error "Failed to unignore '${path}'."
+    return 1
+  fi
+
+  if [ -z "${entries}" ]; then
+    print_error "No tracked files match '${path}'."
+    print_hint "Use 'git ignored' to list the files whose changes are ignored."
+    return 1
+  fi
+
+  # Keep only the paths of the files marked "assume unchanged". Unignoring a
+  # file that is not ignored is not an error, but it is not counted.
+  files="$(printf '%s\n' "${entries}" | LC_ALL=C sed -n 's/^[a-z] //p')"
+
+  if [ -z "${files}" ]; then
+    print_info "No ignored files match '${path}'. Nothing was changed."
+    return 0
+  fi
+
+  # `--stdin` reads the paths one per line, relative to the current directory,
+  # and unquotes any quoted path. Git's own error messages, eg. when the index
+  # is locked, are passed through to the user.
+  if ! printf '%s\n' "${files}" | git update-index --no-assume-unchanged --stdin; then
+    print_error "Failed to unignore '${path}'."
+    return 1
+  fi
+
+  count="$(printf '%s\n' "${files}" | grep -c '')"
+  if [ "${count}" = 1 ]; then
+    print_success "No longer ignoring changes to 1 file."
+  else
+    print_success "No longer ignoring changes to ${count} files."
+  fi
 }
 
 main "$@"
