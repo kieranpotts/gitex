@@ -72,7 +72,7 @@ each command.
 - [x] `git amend`
 - [x] `git unamend`
 - [ ] `git reword`
-- [ ] `git fixup`
+- [x] `git fixup`
 
 ## Undoing changes
 - [x] `git uncommit`

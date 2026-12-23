@@ -2,85 +2,370 @@
 set -eu
 
 #
-# git-fixup - Fix something in the most recent commit or an earlier
-# specified commit. Rewrites history.
+# git-fixup - Add new changes to the last commit, or to an earlier specified
+# commit in the checked-out history. Rewrites history.
 #
-# Fixup workflows are used to fix mistakes made in prior commits.
+# If changes have been staged, then only those changes are added to the
+# commit, and other changes are left in the working tree. If nothing has been
+# staged, then all the changes in the whole working tree, including new
+# untracked files, are staged and added to the commit. Ignored files are not
+# added. The commit keeps its message and its author.
 #
-# Creates a "fixup!" commit from the staging index + working tree, and
-# immediately rebases to squash the changes into the target commit. The
-# original commit message is preserved.
+# If the commit to fix up is the last commit, then it is amended, exactly as by
+# `git amend`. Otherwise, the changes are committed as a "fixup!" commit, which
+# is immediately squashed into the earlier commit with a non-interactive
+# `git rebase --interactive --autosquash`. Every later commit in the checked-out
+# history is recreated on top of the fixed-up commit. Changes that were not
+# added to the commit are stashed for the rebase, and restored afterwards.
 #
-# Additional options will be forwarded to the `commit` command.
+# If the changes conflict with a later commit, then the rebase is aborted, and
+# the history, the staging index, and the working tree are restored to how
+# they were before the command was run.
+#
+# An earlier commit cannot be fixed up if it is a merge commit, or if it is
+# followed by a merge commit, because rebasing would flatten the merges. Nor
+# can it be fixed up if it, or a later commit, is itself a "fixup!",
+# "squash!", or "amend!" commit, because the rebase would squash that commit
+# too.
 #
 # Usage:
-#  $ git fixup [<ref>] [--no-color]
+#   $ git fixup [<ref>] [--no-color]
 #
-# Examples:
-#   $ git fixup         # Fix the last commit.
-#   $ git fixup HEAD    # Fix the last commit.
-#   $ git fixup HEAD^   # Fix the last-but-one commit.
-#   $ git fixup [sha]   # Fix a prior commit.
-#   $ git fixup :/foo   # Fix the most recent commit with "foo" in the message.
-#
-# Note: The outcome of `git fixup (HEAD)` will be identical to `git amend`.
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
-#
-# Acknowledgments
-#   - https://gist.github.com/simonwagner/9552064
-#   - https://gist.github.com/peschee/6e8f490167037cb2a3489052501ae0bb
-#   - https://words.filippo.io/git-fixup-amending-an-older-commit/
-#   - https://medium.com/quick-code/useful-git-alias-926f27a27f92
-#   - http://stackoverflow.com/a/21148981/460564
-#   - https://stackoverflow.com/a/65305169
-#
-# References:
-#   - https://greich.com/2021/10/08/git-fixup-clean-history/
-#   - https://dev.to/koffeinfrei/the-git-fixup-workflow-386d
-#   - https://stackoverflow.com/questions/3103589/
-#   - https://git-scm.com/docs/git-rev-parse
 #
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git fixup [<ref>] [--no-color]
+
+Add the staged changes to the last commit, or to an earlier commit in the
+checked-out history. If nothing is staged, add all the changes in the working
+tree, including new untracked files. The commit keeps its message and author.
+
+An earlier commit is fixed up with a rebase, so it and every later commit are
+recreated, and their hashes change. Commits that have already been pushed
+will need to be force-pushed. If the changes conflict with a later commit,
+then nothing is changed.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git fixup
+  $ git fixup HEAD~2
+  $ git fixup :/login
+EOF
+}
+
+# Record a usage error, unless an earlier one has already been recorded.
+# Usage: _usage_error "<message>"
+_usage_error() {
+  if [ -z "${usage_error}" ]; then
+    usage_error="$1"
+  fi
+}
+
+# Print the name of the operation in progress, if any, that rewriting the
+# history would corrupt. Print nothing if none is in progress.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  fi
+  return 0
+}
+
+# Undo a failed fixup of an earlier commit. Abort the rebase, if it is still in
+# progress, which also restores any stashed changes. Then move HEAD back from
+# the "fixup!" commit to where it was before, and restore the staging index:
+# the staged changes stay staged, and changes that were staged by this command
+# are unstaged again.
+_restore() {
+  if [ "$(_operation_in_progress)" = rebase ] \
+    && ! git rebase --abort >/dev/null 2>&1; then
+    return 1
+  fi
+  if [ "$(git rev-parse --verify --quiet HEAD 2>/dev/null)" != "${fixup_commit}" ]; then
+    return 1
+  fi
+  if [ "${stage_all}" = true ]; then
+    git reset --quiet --mixed "${old_head}" >/dev/null 2>&1 || return 1
+  else
+    git reset --quiet --soft "${old_head}" >/dev/null 2>&1 || return 1
+  fi
+  return 0
+}
+
+# Print the output of a failed Git command to stderr, without Git's hints.
+# Usage: _print_git_errors "<output>"
+_print_git_errors() {
+  printf '%s\n' "$1" | grep -v '^hint:' >&2 || true
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  ref=""
+  has_ref=false
+  help=false
+  usage_error=""
+  newline='
+'
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        _usage_error "Unknown option '$1'."
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_ref}" = false ]; then
+          ref="$1"
+          has_ref=true
+        else
+          _usage_error "Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-fixup accepts no arguments other than --no-color."
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git fixup --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  REV=$(git rev-parse "${1:-HEAD}")
-  git add --all
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git fixup' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  # In Bash, we can forward additional options to the `git commit` command.
-  # This is not so easy in POSIX shell.
-  #git commit --quiet --fixup="${REV}" "${@:2}"
-  git commit --quiet --fixup="${REV}"
+  # There must be a commit to fix up.
+  if ! old_head="$(git rev-parse --verify --quiet HEAD 2>/dev/null)"; then
+    print_error "No commits exist to fix up."
+    return 1
+  fi
 
-  git rebase --autosquash "${REV}~1"
+  # Rewriting the history now would corrupt the operation in progress.
+  operation="$(_operation_in_progress)"
+  if [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish or abort the ${operation} before fixing up a commit."
+    return 1
+  fi
+
+  # The commit to fix up must exist, and be in the checked-out history.
+  if [ "${has_ref}" = false ]; then
+    ref="HEAD"
+  fi
+  # The ref is resolved before it is peeled to a commit, because a search
+  # such as `:/login` takes the rest of the ref as its pattern.
+  if ! target="$(git rev-parse --verify --quiet "${ref}" 2>/dev/null)" \
+    || ! target="$(git rev-parse --verify --quiet "${target}^{commit}" 2>/dev/null)"; then
+    print_error "Unknown commit '${ref}'."
+    print_hint "Give a commit hash, or a reference such as 'HEAD~2'."
+    return 1
+  fi
+  target_short="$(git rev-parse --short "${target}")"
+  if ! git merge-base --is-ancestor "${target}" "${old_head}" 2>/dev/null; then
+    print_error "Commit ${target_short} is not in the checked-out history."
+    print_hint "Check out a branch that contains the commit, then try again."
+    return 1
+  fi
+
+  # An earlier commit is fixed up by rebasing it and every later commit. The
+  # rebase starts from the target's parent, or from the root of the history if
+  # the target has no parent.
+  if [ "${target}" != "${old_head}" ]; then
+    if base="$(git rev-parse --verify --quiet "${target}^" 2>/dev/null)"; then
+      set -- "${base}"
+      rebase_hint="git rebase -i --autosquash ${target_short}~1"
+    else
+      set -- --root
+      rebase_hint="git rebase -i --autosquash --root"
+    fi
+
+    # The rebase would flatten any merge commits.
+    if [ "$1" = --root ]; then
+      merge_commit="$(git rev-list --merges -n 1 "${old_head}")"
+    else
+      merge_commit="$(git rev-list --merges -n 1 "${old_head}" --not "${base}")"
+    fi
+    if [ "${merge_commit}" = "${target}" ]; then
+      print_error "Commit ${target_short} is a merge commit."
+      print_hint "Only the last commit can be fixed up, if it is a merge commit."
+      return 1
+    elif [ -n "${merge_commit}" ]; then
+      print_error "Commit ${target_short} is followed by merge commit $(git rev-parse --short "${merge_commit}")."
+      print_hint "Only commits after the last merge commit can be fixed up."
+      return 1
+    fi
+
+    # The rebase would also squash any pending "fixup!", "squash!", or
+    # "amend!" commits, as well as the new one.
+    if [ "$1" = --root ]; then
+      subjects="$(git log --format='%h %s' "${old_head}")"
+    else
+      subjects="$(git log --format='%h %s' "${old_head}" --not "${base}")"
+    fi
+    pending="$(printf '%s\n' "${subjects}" | grep -E '^[0-9a-f]+ (fixup|squash|amend)!' || true)"
+    if [ -n "${pending}" ]; then
+      pending="${pending%%"${newline}"*}"
+      pending_kind="${pending#* }"
+      pending_kind="${pending_kind%%!*}"
+      print_error "Commit ${pending%% *} is a '${pending_kind}!' commit that has not been squashed."
+      print_hint "Squash it first with '${rebase_hint}', then try again."
+      return 1
+    fi
+  fi
+
+  # If changes have been staged, then add only those. Otherwise, stage every
+  # change in the whole working tree. `git status` covers the whole working
+  # tree, even when run from a subdirectory, and the untracked files are listed
+  # whatever the user's `status.showUntrackedFiles` setting.
+  stage_all=false
+  if git diff --cached --quiet 2>/dev/null; then
+    if [ -z "$(git status --porcelain --untracked-files=normal 2>/dev/null)" ]; then
+      print_info "There's nothing to fix up. The working tree is clean."
+      return 0
+    fi
+    stage_all=true
+  fi
+
+  if [ "${stage_all}" = true ] && ! git add --all; then
+    print_error "Failed to stage the changes in the working tree."
+    return 1
+  fi
+
+  # Fixing up the last commit is the same as amending it. Git's own error
+  # messages, eg. from a rejecting pre-commit hook, are passed through.
+  if [ "${target}" = "${old_head}" ]; then
+    if ! git commit --quiet --amend --no-edit; then
+      print_error "Failed to fix up commit ${target_short}."
+      if [ "${stage_all}" = true ]; then
+        print_hint "The changes in the working tree were staged, and remain staged."
+      fi
+      return 1
+    fi
+    print_success "Fixed up commit ${target_short} as $(git rev-parse --short HEAD)."
+  else
+    if ! git commit --quiet --fixup="${target}"; then
+      print_error "Failed to commit the changes."
+      if [ "${stage_all}" = true ]; then
+        print_hint "The changes in the working tree were staged, and remain staged."
+      fi
+      return 1
+    fi
+    fixup_commit="$(git rev-parse HEAD)"
+    old_stash="$(git rev-parse --verify --quiet refs/stash 2>/dev/null || true)"
+
+    # Squash the "fixup!" commit into the target, without opening an editor.
+    # Other changes are stashed for the rebase, and restored afterwards. Other
+    # branches that point into the rewritten history are not moved. Git's
+    # output is captured, in English so that its hints can be recognized,
+    # because its advice on continuing the rebase does not apply once the
+    # rebase has been aborted.
+    if ! rebase_output="$(LC_ALL=C GIT_SEQUENCE_EDITOR=true GIT_REFLOG_ACTION=fixup \
+      git -c rebase.updateRefs=false rebase --quiet --interactive --autosquash \
+      --autostash "$@" 2>&1)"; then
+      conflicts="$(git diff --name-only --diff-filter=U 2>/dev/null || true)"
+
+      # Git refuses to squash the "fixup!" commit if that would leave the
+      # target with no changes of its own, compared with its parent, or with
+      # an empty tree if it is the root commit.
+      emptied=false
+      if [ -z "${conflicts}" ] \
+        && [ "$(git rev-parse --verify --quiet REBASE_HEAD 2>/dev/null)" = "${fixup_commit}" ]; then
+        if ! rebased_parent="$(git rev-parse --verify --quiet HEAD^ 2>/dev/null)"; then
+          rebased_parent="$(git hash-object -t tree /dev/null)"
+        fi
+        if git diff --cached --quiet "${rebased_parent}" 2>/dev/null; then
+          emptied=true
+        fi
+      fi
+
+      if ! _restore; then
+        _print_git_errors "${rebase_output}"
+        print_error "Failed to fix up commit ${target_short}, and to restore the previous state."
+        print_hint "Run 'git rebase --abort' if a rebase is in progress, then run 'git reset --soft $(git rev-parse --short "${old_head}")'."
+        return 1
+      fi
+      if [ "${emptied}" = true ]; then
+        print_error "The changes would leave commit ${target_short} empty."
+        print_hint "Nothing was changed. To drop the commit instead, run 'git rebase -i ${rebase_hint##* }'."
+        return 1
+      elif [ -n "${conflicts}" ]; then
+        print_error "The changes conflict with the commits after commit ${target_short}."
+      else
+        _print_git_errors "${rebase_output}"
+        print_error "Failed to fix up commit ${target_short}."
+      fi
+      print_hint "Nothing was changed. To resolve it by hand, run 'git commit --fixup=${target_short}', then '${rebase_hint}'."
+      return 1
+    fi
+
+    # The history is linear, so the fixed-up commit is as far behind the new
+    # HEAD as the target was behind the old HEAD.
+    later_count="$(git rev-list --count "${target}..${old_head}")"
+    print_success "Fixed up commit ${target_short} as $(git rev-parse --short "HEAD~${later_count}")."
+    if [ "${later_count}" -eq 1 ]; then
+      print_info "1 later commit was recreated on top of it."
+    else
+      print_info "${later_count} later commits were recreated on top of it."
+    fi
+
+    # If the stashed changes could not be restored cleanly, then Git keeps
+    # them in the stash list.
+    new_stash="$(git rev-parse --verify --quiet refs/stash 2>/dev/null || true)"
+    if [ "${new_stash}" != "${old_stash}" ]; then
+      print_warning "Your other changes could not be restored, and were saved in the stash."
+      print_hint "Run 'git stash pop' to restore them, and resolve any conflicts."
+    fi
+  fi
+
+  # Commits that have already been pushed need to be force-pushed.
+  if [ -n "$(git for-each-ref --contains "${target}" --format='%(refname)' refs/remotes 2>/dev/null)" ]; then
+    print_warning "The original commit had already been pushed."
+    print_hint "Force-push the branch to replace it, eg. with 'git push --force-with-lease'."
+  fi
+  return 0
 }
 
 main "$@"
