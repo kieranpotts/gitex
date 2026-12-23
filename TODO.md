@@ -82,7 +82,7 @@ each command.
 - [ ] `git rewind` (Planned)
 
 ## Merging
-- [ ] `git ff`
+- [x] `git ff`
 - [ ] `git squash`
 - [ ] `git pick`
 

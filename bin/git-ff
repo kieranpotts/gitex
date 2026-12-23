@@ -2,14 +2,34 @@
 set -eu
 
 #
-# git-ff - Perform a fast-forward merge.
+# git-ff - Fast-forward the current branch to the default branch, or to the
+# specified branch.
 #
-# This operation fails if there is divergent work in the current (source) branch
-# that is not in the target branch. In this situation, the current branch must
-# be rebased on the target branch beforehand.
+# The current branch is moved forward to the tip of the target branch, with
+# `git merge --ff-only`. No merge commit is ever made. The operation fails if
+# the current branch has commits that are not in the target branch, because
+# then a fast-forward is not possible. In that situation, one branch must be
+# rebased onto the other beforehand.
+#
+# The target branch may be a local branch, or a remote-tracking branch such as
+# `origin/main`. A local branch is preferred if both exist with the same name.
+# If no branch is named, the default branch is used. That is the branch that
+# the local `origin/HEAD` ref points to or, if that ref is not set, a local
+# `main` or `master` branch. If there is no local copy of the default branch,
+# its remote-tracking branch is used instead. The remote is not contacted.
+#
+# Staged and working changes are kept, unless the fast-forward would overwrite
+# them, in which case Git refuses and nothing is changed.
+#
+# The command fails if `HEAD` is detached, if the current branch has no commits
+# yet, or if a merge, rebase, cherry-pick, or revert is in progress.
 #
 # Usage:
 #   $ git ff [<branch>] [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -17,47 +37,231 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git ff [<branch>] [--no-color]
+
+Fast-forward the current branch to the given branch or, if no branch is
+given, to the default branch. No merge commit is ever made. The command
+fails if the current branch has commits that are not in the given branch.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git ff
+  $ git ff feature/login
+  $ git ff origin/main
+EOF
+}
+
+# Print the name of the operation in progress, if any, that a merge would
+# interfere with. Print nothing if none is in progress.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  fi
+  return 0
+}
+
+# Print the name of the default branch. Read it from the local `origin/HEAD`
+# ref or, if that is not set, fall back on a local `main` or `master` branch.
+# Return 1 if the default branch cannot be determined.
+_default_branch() {
+  default_ref="$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null || true)"
+
+  # Strip the prefix by hand, rather than with `--short`, which would print
+  # `remotes/origin/<branch>` if a local branch were named `origin/<branch>`.
+  case "${default_ref}" in
+    refs/remotes/origin/?*)
+      printf '%s\n' "${default_ref#refs/remotes/origin/}"
+      return 0
+      ;;
+  esac
+
+  for default_candidate in main master; do
+    if git show-ref --verify --quiet "refs/heads/${default_candidate}"; then
+      printf '%s\n' "${default_candidate}"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+# Print the full ref name of the given branch, preferring a local branch over
+# a remote-tracking branch of the same name. Return 1 if neither exists.
+_resolve_branch() {
+  if git show-ref --verify --quiet "refs/heads/$1"; then
+    printf 'refs/heads/%s\n' "$1"
+    return 0
+  fi
+
+  if git show-ref --verify --quiet "refs/remotes/$1"; then
+    printf 'refs/remotes/%s\n' "$1"
+    return 0
+  fi
+
+  return 1
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  branch=""
+  has_branch=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_branch}" = false ]; then
+          branch="$1"
+          has_branch=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-ff accepts no arguments other than --no-color."
+  # An empty argument must not fall back on the default branch.
+  if [ "${has_branch}" = true ] && [ -z "${branch}" ] && [ -z "${usage_error}" ]; then
+    usage_error="Branch name cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git ff --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  branch=${1:-main}
-  #branch="${1}"
-
-  if [ -z "${branch}" ]; then
-    print_prompt "Branch name:"
-    read -r branch
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
 
-  if [ -z "${branch}" ]; then
-    print_error "Branch name cannot be empty."
-    exit 1
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git ff' from inside a working tree, not a bare repository or a .git directory."
+    return 1
   fi
 
-  git merge --ff-only "${branch}"
+  # A merge now would interfere with the operation in progress.
+  operation="$(_operation_in_progress)"
+  if [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish the ${operation}, or abort it with 'git ${operation} --abort', then try again."
+    return 1
+  fi
+
+  # A branch must be checked out. Strip the prefix by hand, rather than with
+  # `--short`, which would print `heads/<branch>` if a tag had the same name as
+  # the branch.
+  if ! head_ref="$(git symbolic-ref --quiet HEAD 2>/dev/null)"; then
+    print_error "HEAD is detached, so no branch is checked out."
+    print_hint "Switch to the branch to fast-forward, eg. 'git switch main'."
+    return 1
+  fi
+  current="${head_ref#refs/heads/}"
+
+  if ! head_commit="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)"; then
+    print_error "Branch '${current}' has no commits to fast-forward."
+    return 1
+  fi
+
+  if [ "${has_branch}" = false ]; then
+    if ! branch="$(_default_branch)"; then
+      print_error "Cannot determine the default branch."
+      print_hint "Name the target branch, eg. 'git ff main', or run 'git remote set-head origin --auto'."
+      return 1
+    fi
+
+    # Fall back on the remote-tracking branch if there is no local copy of
+    # the default branch.
+    if ! git show-ref --verify --quiet "refs/heads/${branch}" \
+      && git show-ref --verify --quiet "refs/remotes/origin/${branch}"; then
+      branch="origin/${branch}"
+    fi
+  fi
+
+  # The target branch must exist, locally or as a remote-tracking branch.
+  if ! target_ref="$(_resolve_branch "${branch}")"; then
+    print_error "Branch '${branch}' does not exist."
+    print_hint "Run 'git branch --all' to list the local and remote-tracking branches."
+    return 1
+  fi
+
+  if ! target_commit="$(git rev-parse -q --verify "${target_ref}^{commit}" 2>/dev/null)"; then
+    print_error "Branch '${branch}' does not point to a commit."
+    return 1
+  fi
+
+  # Nothing to do if the target's commits are all in the current branch
+  # already. That includes the case where the two point to the same commit.
+  if git merge-base --is-ancestor "${target_commit}" "${head_commit}"; then
+    print_info "Nothing to fast-forward. Branch '${current}' already contains '${branch}'."
+    return 0
+  fi
+
+  # A fast-forward is possible only if the current branch's tip is in the
+  # target's history. Otherwise the branches have diverged.
+  if ! git merge-base --is-ancestor "${head_commit}" "${target_commit}"; then
+    print_error "Branch '${current}' cannot be fast-forwarded to '${branch}'."
+    print_hint "Branch '${current}' has commits that are not in '${branch}'. Rebase one branch onto the other first."
+    return 1
+  fi
+
+  # Merge the full ref name, so that a tag with the same name as the branch
+  # cannot be picked instead. `--ff-only` overrides any `merge.ff` setting.
+  # Git explains why, if it refuses to overwrite local changes.
+  if ! git merge --quiet --ff-only "${target_ref}"; then
+    print_error "Failed to fast-forward branch '${current}' to '${branch}'."
+    print_hint "Nothing was changed."
+    return 1
+  fi
+
+  old_tip="$(git rev-parse --short "${head_commit}")"
+  new_tip="$(git rev-parse --short "${target_commit}")"
+  commit_count="$(git rev-list --count "${head_commit}..${target_commit}")"
+  if [ "${commit_count}" -eq 1 ]; then
+    commit_noun="commit"
+  else
+    commit_noun="commits"
+  fi
+
+  print_success "Fast-forwarded branch '${current}' to '${branch}' (${old_tip}..${new_tip}, ${commit_count} ${commit_noun})."
 }
 
 main "$@"
