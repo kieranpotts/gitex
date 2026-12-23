@@ -4,8 +4,20 @@ set -eu
 #
 # git-state - Concise view of `git status`.
 #
-# Provides a short-format view of the working tree's current state, with
-# branch and tracking information added.
+# Shows the state of the working tree and the staging index in the short format
+# of `git status`, with a header line that adds the name of the current branch
+# and, if it tracks an upstream branch, the name of that upstream branch and
+# how far the two have diverged, eg. `## main...origin/main [ahead 1]`.
+#
+# Each changed file is listed on its own line, after a two-letter status code.
+# The first letter is the status of the file in the staging index, and the
+# second letter is its status in the working tree, eg. `M ` for a staged change,
+# ` M` for an unstaged change, and `??` for an untracked file. If the working
+# tree is clean, then only the header line is shown.
+#
+# See also the `git staged` alias, which lists only the files with staged
+# changes, and the `git working` alias, which lists only the files with
+# unstaged changes.
 #
 # Usage:
 #   $ git state [--no-color]
@@ -41,9 +53,29 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git status --short --branch
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git state' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
+
+  # Git colors the output itself, by the same rules as the GitEx messages.
+  if color_enabled 1; then
+    color_mode=always
+  else
+    color_mode=never
+  fi
+
+  git -c color.status="${color_mode}" status --short --branch
 }
 
 main "$@"
