@@ -58,14 +58,116 @@ GitEx commands:
   git author [<ref>] [--name <name>] [--email <email>] [--no-color]
     Change the author of the last commit, or an earlier specified commit.
 
+  git backup [<branch>] [--no-color]
+    Create a backup of the current branch, or another specified branch.
+
+  git branches [--no-color]
+    List all local branches, most recently committed first.
+
+  git changes [<ref>] [--no-color]
+    Summarize uncommitted changes or the changes in one commit.
+
+  git cm [<msg>] [--no-color]
+    Commit the staged changes, or stage and commit all changes.
+
+  git configure [--no-color]
+    Open your global Git configuration in Git's editor.
+
+  git current [--no-color]
+    Show the name of the current branch.
+
+  git default [--no-color]
+    Show the name of the default branch, as configured in the "origin" repo.
+
   git delete [<branch>] [--no-color]
     Delete a local branch, if its changes have been merged elsewhere.
+
+  git discard <path>... [--no-color]
+    Permanently discard the working changes to files, after confirmation.
+
+  git down [--no-color]
+    Pull upstream commits into the current branch, rebasing local commits.
+
+  git download [--no-color]
+    Fetch all remotes, prune local tags, and create or fast-forward branches.
 
   git fell [<branch>] [--no-color]
     Delete all local branches merged into the default or given branch.
 
+  git fetched [--no-color]
+    Show fetched commits that are missing from HEAD.
+
+  git ff [<branch>] [--no-color]
+    Fast-forward the current branch to the default or given branch.
+
+  git filelog [<path>] [--no-color]
+    Show the commit history of a file, following renames.
+
+  git fixup [<ref>] [--no-color]
+    Add staged or working changes to the last commit, or an earlier commit.
+
+  git graph [--no-color]
+    Show a compact commit graph across all refs.
+
+  git history [--no-color]
+    Show the commit history of HEAD in a paged graph.
+
+  git ignore <path> [--no-color]
+    Ignore local changes to tracked files, marking them "assume unchanged".
+
+  git ignored [--no-color]
+    List the tracked files whose local changes are ignored.
+
+  git last [--no-color]
+    Show the last commit and its file statistics.
+
   git orphan [<branch>] [--fresh] [--no-color]
     Create a branch with no parent commits, and switch to it.
+
+  git pick <commit>... [<option>...] [--no-color]
+    Pick commits onto the current branch, with 'git cherry-pick'.
+
+  git push-all [<remote>] [--no-color]
+    Push the new commits of all local branches to their upstream branches.
+
+  git rebase-all [<base>] [--no-color]
+    Rebase all local branches onto the default or given branch.
+
+  git recent [--no-color]
+    Show the last 25 commits in the history of HEAD.
+
+  git remotes [--no-color]
+    List the URLs of all remotes, hiding any passwords or tokens.
+
+  git resume [--no-color]
+    Resume work-in-progress, by undoing the WIP commit made by 'git wip'.
+
+  git reword [<ref>] [--message <msg>] [--no-color]
+    Change the message of the last commit, or an earlier specified commit.
+
+  git squash [<branch>] [--no-color]
+    Squash-merge a branch into the current branch, staging its changes.
+
+  git staged [--no-color]
+    List the files with changes staged for committing.
+
+  git stashed [--no-color]
+    Print the number of stash entries in the repository.
+
+  git state [--no-color]
+    Show a concise view of the working tree's status, with branch information.
+
+  git sync [--no-color]
+    Sync the current branch with its upstream branch, pulling then pushing.
+
+  git tags [--no-color]
+    List all tags, the tags of the most recent commits first.
+
+  git track [<path>] [--all|-A] [--no-color]
+    Start tracking new files, by staging the given path or all changes.
+
+  git tracking [--no-color]
+    List all local branches, with the upstream branches they track.
 
   git unamend [--no-color]
     Undo the prior 'git amend' operation.
@@ -73,8 +175,35 @@ GitEx commands:
   git uncommit [--no-color]
     Undo the last commit, return the changes to the staging index.
 
+  git undo [--no-color]
+    Undo all staged and working changes, saving them in a save-point commit.
+
+  git unignore <path> [--no-color]
+    Stop ignoring local changes to tracked files, clearing "assume unchanged".
+
+  git unstage [--no-color]
+    Remove all changes from the staging index, keeping them in the working tree.
+
+  git untrack <path> [--no-color]
+    Stop tracking files, by removing them from the index, keeping them on disk.
+
+  git up [--force] [--no-color]
+    Push new commits to the upstream branch, or to a new tracked branch.
+
+  git upstream [--no-color]
+    Show the name of the upstream branch tracked by the current branch.
+
+  git versions [--no-color]
+    List the version tags, the highest version first.
+
   git whoami [--no-color]
     Show the currently configured Git user.
+
+  git wip [<msg>] [--no-color]
+    Save work-in-progress, as a WIP commit of all changes, to resume later.
+
+  git working [--no-color]
+    List the files with unstaged changes in the working tree.
 
 EOF
 }
