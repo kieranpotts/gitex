@@ -38,7 +38,7 @@ Specifies the name of the default remote repository for operations that push to 
 
 **Default value:** `origin`
 
-**Used by:** `git-br`, `git-bump`, `git-epic`, `git-integrate`, `git-release`, `git-temp`
+**Used by:** `git-br`, `git-bump`, `git-down`, `git-download`, `git-epic`, `git-integrate`, `git-push-all`, `git-release`, `git-sync`, `git-temp`, `git-up`
 
 **Example:**
 
