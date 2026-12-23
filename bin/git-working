@@ -2,12 +2,18 @@
 set -eu
 
 #
-# git-working - List all files with changes in the working tree.
+# git-working - List the files with unstaged changes in the working tree.
 #
-# Excludes files with all changes staged.
+# Lists each tracked file whose copy in the working tree differs from its copy
+# in the staging index, with a count of the lines changed, followed by a
+# summary line. This is the same as `git diff --stat`. A file whose changes
+# have all been staged is not listed, and a file whose changes have only partly
+# been staged is listed with just its unstaged changes. Untracked files are not
+# listed. If there are no unstaged changes, then nothing is listed.
 #
-# See also `git-staged`, which shows the changes staged for committing, and
-# `git changes`, which shows staged plus unstaged working changes.
+# See also the `git staged` alias, which lists the files with changes staged
+# for committing, and the `git state` alias, which shows staged, unstaged, and
+# untracked changes together.
 #
 # Usage:
 #   $ git working [--no-color]
@@ -43,9 +49,31 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git diff --stat
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git working' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
+
+  # Git colors the output itself, by the same rules as the GitEx messages.
+  if color_enabled 1; then
+    color_mode=always
+  else
+    color_mode=never
+  fi
+
+  # The list is printed straight to the terminal, like the other GitEx
+  # listings, rather than through Git's pager.
+  git --no-pager -c color.diff="${color_mode}" diff --stat
 }
 
 main "$@"

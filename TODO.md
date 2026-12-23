@@ -53,7 +53,7 @@ each command.
 
 ## Staging
 - [x] `git state`
-- [ ] `git working`
+- [x] `git working`
 - [x] `git staged`
 - [x] `git track`
 - [x] `git untrack`
