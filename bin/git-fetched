@@ -2,13 +2,9 @@
 set -eu
 
 #
-# git-fetched - List the commits added since the last update to HEAD.
+# git-fetched - Show fetched commits that are missing from HEAD.
 #
-# This command is useful to see what has been committed locally since the last
-# `git fetch` operation.
-#
-# Additional options will be passed to `git log`. Append `--no-merges` to
-# exclude merge commits from the log.
+# Read the tips from the most recent fetch without contacting a remote.
 #
 # Usage:
 #   $ git fetched [--no-color]
@@ -18,43 +14,29 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+# shellcheck source=../lib/log.sh
+. "$(dirname "$0")/../lib/log.sh"
 
 main() {
-  unexpected=""
-  has_unexpected=false
-
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --no-color)
-        disable_color
-        ;;
-      *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
-        fi
-        ;;
-    esac
-    shift
-  done
-
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-fetched accepts no arguments other than --no-color."
+  log_setup fetched none "$@"
+  fetch_head=$(git rev-parse --git-path FETCH_HEAD)
+  if [ ! -s "${fetch_head}" ]; then
+    print_error "There are no fetched refs in FETCH_HEAD."
+    print_hint "Run 'git fetch' first."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  # git log --oneline --no-decorate --no-merges @{upstream}..HEAD
-
-  # Bash-compatible code, with string indexing that allows additional options
-  # to be passed on to the `git log` command.
-  #git log ORIG_HEAD.. --graph --pretty=format:'%C(red)%h%C(reset)  %<(60,trunc)%s  %C(green)%<(14)%ar  %C(blue)%an %C(yellow)%d%C(reset)' --abbrev-commit ${@:1}
-
-  # POSIX-compatible code, without string indexing. This code only passes the
-  # first options to the `git log` command.
-  git log ORIG_HEAD.. --graph --pretty=format:'%C(red)%h%C(reset)  %<(60,trunc)%s  %C(green)%<(14)%ar  %C(blue)%an %C(yellow)%d%C(reset)' --abbrev-commit "${1}"
+  # FETCH_HEAD can contain multiple tips, including non-merge candidates.
+  # Pass only object IDs to Git, never the ref descriptions or remote URLs.
+  tips=$(awk '{ print $1 }' "${fetch_head}")
+  set -- --stdin
+  if git rev-parse --verify HEAD >/dev/null 2>&1; then
+    set -- "$@" '^HEAD'
+  fi
+  log_history --paginate "$@" <<EOF
+${tips}
+EOF
+  return 0
 }
 
 main "$@"
