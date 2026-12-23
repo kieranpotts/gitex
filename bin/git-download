@@ -5,14 +5,47 @@ set -eu
 # git-download - Improved `git fetch`: download and prune local objects,
 # tags, and branches to match all remotes.
 #
-# This command also removes any refs from the local repository that no longer
-# exist in any remote, including tags. Careful, any tags newly-created in the
-# downstream repository will be deleted unless they have been already pushed
-# upstream. Local branches will not be deleted, however – only references to
-# branches in the upstream repository are deleted.
+# Every remote is fetched, one at a time, in the order of their names, with
+# `--prune` and `--tags`. All of each remote's tags are downloaded, and the
+# remote-tracking branches of branches that have been deleted from the remote
+# are removed. A remote that cannot be fetched does not stop the others from
+# being fetched.
+#
+# Then every local tag that is on none of the remotes is deleted. Careful, any
+# tag that you have created locally, but not yet pushed, is deleted too. The
+# commit that each deleted tag pointed to is reported, so that it can be
+# restored. No tag is deleted unless every remote was fetched, and its tags
+# listed, successfully. A tag that has been moved on a remote is not updated,
+# and the fetch of that remote fails.
+#
+# Then the local branches are brought into line with the remote branches. A
+# local branch is created for each remote branch that has none, tracking it.
+# If a branch of the same name is on more than one remote, the one on the
+# default remote is used. The default remote is named by the
+# `GITEX_DEFAULT_REMOTE_NAME` environment variable, and is "origin" if that is
+# not set. If none of the remotes is the default remote, no branch is created.
+#
+# Each local branch that tracks a remote branch, and is behind it, is
+# fast-forwarded to it. A branch is never rewritten, and no local commit is
+# ever lost. A branch that is checked out in any worktree, including the
+# current one, is not changed. A branch that has diverged from its upstream
+# branch is not changed, and counts as a failure. Local branches are never
+# deleted.
+#
+# Each remote, deleted tag, and branch is reported on its own line. The
+# command exits with status 1 if there are no remotes, if any remote cannot be
+# fetched, if any branch has diverged, or if any branch cannot be created or
+# fast-forwarded.
+#
+# See also the `git down` alias, which pulls the commits of the current
+# branch's upstream branch into the current branch.
 #
 # Usage:
 #   $ git download [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -20,37 +53,471 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git download [--no-color]
+
+Fetch every remote, with all of its tags, and prune the remote-tracking
+branches of deleted remote branches. Delete the local tags that are on no
+remote. Create a local branch for each remote branch that has none, and
+fast-forward each local branch that is behind its upstream branch. Branches
+that are checked out, or that have diverged, are not changed.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Environment:
+  GITEX_DEFAULT_REMOTE_NAME  The remote whose branch is used when a branch of
+                             the same name is on more than one remote.
+                             Defaults to 'origin'.
+
+Examples:
+  $ git download
+EOF
+}
+
+# Print "1 <noun>" or "<count> <noun>s".
+# Usage: _count "<count>" "<noun>"
+_count() {
+  if [ "$1" -eq 1 ]; then
+    printf '%s %s\n' "$1" "$2"
+  else
+    printf '%s %ss\n' "$1" "$2"
+  fi
+  return 0
+}
+
+# Succeed if a line of a newline-separated list is exactly the given value.
+# Usage: _in_list "<value>" "<list>"
+_in_list() {
+  case "
+$2
+" in
+    *"
+$1
+"*)
+      return 0
+      ;;
+  esac
+  return 1
+}
+
+# Fetch a remote, with all of its tags, pruning deleted branches. Then add the
+# names of the remote's tags to `remote_tags`. Tags are never pruned by the
+# fetch, even if Git is configured to prune them, because a tag that is not on
+# this remote may be on another. Git's output is captured, in English, and is
+# passed through only if the fetch fails, as it then gives the reason.
+# Usage: _fetch "<remote>"
+_fetch() {
+  if ! fetch_output="$(LC_ALL=C git fetch --no-progress --prune --no-prune-tags --tags "$1" 2>&1)"; then
+    printf '%s\n' "${fetch_output}" >&2
+    print_error "Failed to fetch from remote '$1'."
+    case "${fetch_output}" in
+      *"would clobber existing tag"*)
+        print_hint "A tag has been moved on the remote. Update your copy of it with 'git fetch --tags --force $1', if you are sure."
+        ;;
+      *)
+        print_hint "Check the remote's URL with 'git remote -v'."
+        ;;
+    esac
+    return 1
+  fi
+
+  if ! fetch_tags="$(git ls-remote --tags --refs "$1")"; then
+    print_error "Failed to list the tags on remote '$1'."
+    print_hint "Check the remote's URL with 'git remote -v'."
+    return 1
+  fi
+
+  # Each line is "<object>\t<ref>". Refs cannot contain tabs.
+  while IFS= read -r fetch_line; do
+    if [ -n "${fetch_line}" ]; then
+      remote_tags="${remote_tags}${fetch_line#*"${tab}"}
+"
+    fi
+  done <<EOF
+${fetch_tags}
+EOF
+  return 0
+}
+
+# Print the name of the remote that a remote-tracking ref belongs to: the
+# longest remote name that the ref starts with, as remote names may contain
+# slashes. Print nothing if the ref belongs to no remote.
+# Usage: _owner_remote "<full remote-tracking ref>"
+_owner_remote() {
+  owner=""
+  while IFS= read -r owner_candidate; do
+    case "$1" in
+      "refs/remotes/${owner_candidate}/"?*)
+        if [ "${#owner_candidate}" -gt "${#owner}" ]; then
+          owner="${owner_candidate}"
+        fi
+        ;;
+    esac
+  done <<EOF
+${remotes}
+EOF
+  printf '%s\n' "${owner}"
+  return 0
+}
+
+# Print the path of the worktree in which the given branch is checked out, if
+# it is checked out in one, from the list in `worktree_list`.
+# Usage: _worktree_of "<full branch ref>"
+_worktree_of() {
+  worktree_path=""
+  while IFS= read -r worktree_line; do
+    case "${worktree_line}" in
+      "worktree "*)
+        worktree_path="${worktree_line#worktree }"
+        ;;
+      "branch $1")
+        printf '%s\n' "${worktree_path}"
+        return 0
+        ;;
+    esac
+  done <<EOF
+${worktree_list}
+EOF
+  return 0
+}
+
+# Decide what to do with a local branch, from the state of its upstream
+# branch. Print one line of the plan, as
+# "<branch>:<state>:<upstream>:<branch commit>:<upstream commit>:<detail>",
+# where the state is one of "no-upstream", "local", "unfetched",
+# "no-tracking-ref", "gone", "current", "ahead", "behind", "checked-out", or
+# "diverged". The detail is a remote or a worktree's path, either of which may
+# contain colons, so it comes last.
+# Usage: _plan_branch "<full branch ref>"
+_plan_branch() {
+  plan_branch="${1#refs/heads/}"
+  plan_head_commit="$(git rev-parse -q --verify "$1^{commit}" 2>/dev/null || true)"
+  plan_remote="$(git config --get "branch.${plan_branch}.remote" 2>/dev/null || true)"
+  plan_merge="$(git config --get "branch.${plan_branch}.merge" 2>/dev/null || true)"
+
+  # Git names the remote-tracking branch of the upstream branch even if the
+  # branch has since been deleted from the remote. A remote of "." means that
+  # the upstream branch is a local branch.
+  plan_tracking_ref="$(git for-each-ref --format='%(upstream)' "$1" 2>/dev/null || true)"
+  plan_upstream="$(git for-each-ref --format='%(upstream:short)' "$1" 2>/dev/null || true)"
+  if [ -z "${plan_upstream}" ]; then
+    plan_upstream="${plan_remote}/${plan_merge#refs/heads/}"
+  fi
+
+  plan_state=""
+  plan_upstream_commit=""
+  plan_detail=""
+  if [ -z "${plan_remote}" ] || [ -z "${plan_merge}" ]; then
+    plan_state="no-upstream"
+  elif [ "${plan_remote}" = . ]; then
+    plan_state="local"
+    plan_upstream="${plan_merge#refs/heads/}"
+  elif _in_list "${plan_remote}" "${failed_remotes}"; then
+    plan_state="unfetched"
+    plan_detail="${plan_remote}"
+  elif [ -z "${plan_tracking_ref}" ] || [ -z "${plan_head_commit}" ]; then
+    plan_state="no-tracking-ref"
+  elif ! plan_upstream_commit="$(git rev-parse -q --verify "${plan_tracking_ref}^{commit}" 2>/dev/null)"; then
+    plan_upstream_commit=""
+    plan_state="gone"
+  elif [ "${plan_upstream_commit}" = "${plan_head_commit}" ]; then
+    plan_state="current"
+  elif git merge-base --is-ancestor "${plan_upstream_commit}" "${plan_head_commit}"; then
+    plan_state="ahead"
+  elif git merge-base --is-ancestor "${plan_head_commit}" "${plan_upstream_commit}"; then
+    plan_detail="$(_worktree_of "$1")"
+    if [ -n "${plan_detail}" ]; then
+      plan_state="checked-out"
+    else
+      plan_state="behind"
+    fi
+  else
+    plan_state="diverged"
+  fi
+
+  printf '%s:%s:%s:%s:%s:%s\n' "${plan_branch}" "${plan_state}" "${plan_upstream}" \
+    "${plan_head_commit}" "${plan_upstream_commit}" "${plan_detail}"
+  return 0
+}
+
+# Decide what to do with a remote branch that has no local branch of the same
+# name, from the remotes that it is on. Print one line of the plan, in the
+# format of `_plan_branch`, with the state "create" or "ambiguous". The detail
+# of an ambiguous branch is the list of its remotes.
+# Usage: _plan_new_branch "<branch>" "<remotes, one per line>"
+_plan_new_branch() {
+  new_remote=""
+  new_count=0
+  new_list=""
+  while IFS= read -r new_candidate; do
+    if [ -z "${new_candidate}" ]; then
+      continue
+    fi
+    new_count=$((new_count + 1))
+    if [ -z "${new_list}" ]; then
+      new_list="${new_candidate}"
+    else
+      new_list="${new_list}, ${new_candidate}"
+    fi
+    if [ "${new_candidate}" = "${default_remote}" ] || [ "${new_count}" -eq 1 ]; then
+      new_remote="${new_candidate}"
+    fi
+  done <<EOF
+$2
+EOF
+
+  if [ "${new_count}" -gt 1 ] && [ "${new_remote}" != "${default_remote}" ]; then
+    printf '%s:ambiguous::::%s\n' "$1" "${new_list}"
+  else
+    new_commit="$(git rev-parse -q --verify "refs/remotes/${new_remote}/$1^{commit}" 2>/dev/null || true)"
+    printf '%s:create:%s/%s::%s:%s\n' "$1" "${new_remote}" "$1" "${new_commit}" "${new_remote}"
+  fi
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-download accepts no arguments other than --no-color."
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git download --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git fetch --all --tags --prune --prune-tags
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git download' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  # TODO: Extend this to fetch all branches, too
-  # https://stackoverflow.com/questions/18891794/git-pull-all-branches-from-remote-repository
+  remotes="$(git remote 2>/dev/null | LC_ALL=C sort)"
+  if [ -z "${remotes}" ]; then
+    print_error "There are no remotes to download from."
+    print_hint "Add one with 'git remote add <name> <url>'."
+    return 1
+  fi
+
+  default_remote="${GITEX_DEFAULT_REMOTE_NAME:-origin}"
+  tab="$(printf '\t')"
+  failures=0
+
+  # Fetch each remote, and collect the names of the tags on all of them.
+  failed_remotes=""
+  remote_tags=""
+  while IFS= read -r remote; do
+    if _fetch "${remote}"; then
+      print_success "Fetched remote '${remote}'."
+    else
+      failures=$((failures + 1))
+      failed_remotes="${failed_remotes}${remote}
+"
+    fi
+  done <<EOF
+${remotes}
+EOF
+
+  # Delete the local tags that are on no remote, but only if every remote's
+  # tags are known. The old value is checked as the tag is deleted, so that a
+  # tag changed in the meantime is left alone.
+  if [ -n "${failed_remotes}" ]; then
+    print_warning "No tags were deleted, because not every remote could be fetched."
+    print_hint "Fix the remotes that failed, then run 'git download' again."
+  else
+    local_tags="$(git for-each-ref --format='%(refname) %(objectname)' refs/tags/ 2>/dev/null || true)"
+    while read -r tag_ref tag_object; do
+      if [ -z "${tag_ref}" ] || _in_list "${tag_ref}" "${remote_tags}"; then
+        continue
+      fi
+      tag_name="${tag_ref#refs/tags/}"
+      if git update-ref -d "${tag_ref}" "${tag_object}"; then
+        print_warning "Deleted tag '${tag_name}', which is on no remote (was $(git rev-parse --short "${tag_object}"))."
+        print_hint "Restore it, if you need it, with 'git tag ${tag_name} ${tag_object}'."
+      else
+        failures=$((failures + 1))
+        print_error "Failed to delete tag '${tag_name}', which is on no remote."
+        print_hint "Delete it with 'git tag -d ${tag_name}', if you do not need it."
+      fi
+    done <<EOF
+${local_tags}
+EOF
+  fi
+
+  # Plan what to do with each local branch.
+  worktree_list="$(git worktree list --porcelain 2>/dev/null || true)"
+  plan=""
+  branch_refs="$(git for-each-ref --format='%(refname)' refs/heads/ 2>/dev/null || true)"
+  while IFS= read -r branch_ref; do
+    if [ -n "${branch_ref}" ]; then
+      plan="${plan}$(_plan_branch "${branch_ref}")
+"
+    fi
+  done <<EOF
+${branch_refs}
+EOF
+
+  # Collect the remote branches that have no local branch of the same name,
+  # as "<branch> <remote>" lines. Branch and remote names cannot contain
+  # spaces. Symbolic refs, such as `origin/HEAD`, and the branches of remotes
+  # that failed to fetch, are left out.
+  new_branches=""
+  tracking_refs="$(git for-each-ref --format='%(refname) %(symref)' refs/remotes/ 2>/dev/null || true)"
+  while read -r tracking_ref tracking_symref; do
+    if [ -z "${tracking_ref}" ] || [ -n "${tracking_symref}" ]; then
+      continue
+    fi
+    tracking_remote="$(_owner_remote "${tracking_ref}")"
+    if [ -z "${tracking_remote}" ] || _in_list "${tracking_remote}" "${failed_remotes}"; then
+      continue
+    fi
+    tracking_branch="${tracking_ref#refs/remotes/"${tracking_remote}"/}"
+    if git show-ref --verify --quiet "refs/heads/${tracking_branch}"; then
+      continue
+    fi
+    new_branches="${new_branches}${tracking_branch} ${tracking_remote}
+"
+  done <<EOF
+${tracking_refs}
+EOF
+
+  # Plan each new branch, from the list of remotes it is on. The list is
+  # sorted, so that the remotes of each branch are together, in name order.
+  new_branches="$(printf '%s' "${new_branches}" | LC_ALL=C sort)"
+  group_branch=""
+  group_remotes=""
+  while read -r new_branch new_branch_remote; do
+    if [ "${new_branch}" != "${group_branch}" ]; then
+      if [ -n "${group_branch}" ]; then
+        plan="${plan}$(_plan_new_branch "${group_branch}" "${group_remotes}")
+"
+      fi
+      group_branch="${new_branch}"
+      group_remotes=""
+    fi
+    group_remotes="${group_remotes}${new_branch_remote}
+"
+  done <<EOF
+${new_branches}
+EOF
+  if [ -n "${group_branch}" ]; then
+    plan="${plan}$(_plan_new_branch "${group_branch}" "${group_remotes}")
+"
+  fi
+
+  # Report each branch, in the order of their names, creating or
+  # fast-forwarding it first where that is the plan.
+  plan="$(printf '%s' "${plan}" | LC_ALL=C sort -t : -k 1,1)"
+  while IFS=: read -r report_branch report_state report_upstream report_head_commit report_upstream_commit report_detail; do
+    case "${report_state}" in
+      no-upstream)
+        print_info "Skipped '${report_branch}', which has no upstream branch."
+        ;;
+      local)
+        print_info "Skipped '${report_branch}', which tracks the local branch '${report_upstream}'."
+        ;;
+      unfetched)
+        print_info "Skipped '${report_branch}', because remote '${report_detail}' could not be fetched."
+        ;;
+      no-tracking-ref)
+        print_info "Skipped '${report_branch}', because the remote-tracking branch of its upstream branch cannot be found."
+        ;;
+      gone)
+        print_info "Skipped '${report_branch}', because its upstream branch '${report_upstream}' no longer exists."
+        ;;
+      current)
+        print_info "Already up to date. Branch '${report_branch}' matches '${report_upstream}'."
+        ;;
+      ahead)
+        ahead_count="$(git rev-list --count "${report_upstream_commit}..${report_head_commit}")"
+        print_info "Nothing to download into '${report_branch}', which is $(_count "${ahead_count}" commit) ahead of '${report_upstream}'."
+        ;;
+      checked-out)
+        behind_count="$(git rev-list --count "${report_head_commit}..${report_upstream_commit}")"
+        print_info "Skipped '${report_branch}', which is $(_count "${behind_count}" commit) behind '${report_upstream}', because it is checked out at '${report_detail}'."
+        ;;
+      diverged)
+        failures=$((failures + 1))
+        print_error "Branch '${report_branch}' and '${report_upstream}' have diverged."
+        print_hint "Nothing was changed in '${report_branch}'. Switch to it, and run 'git pull --rebase' to rebase onto '${report_upstream}'."
+        ;;
+      ambiguous)
+        print_info "Skipped creating '${report_branch}', which is on more than one remote (${report_detail}), none of them '${default_remote}'."
+        ;;
+      behind)
+        behind_count="$(git rev-list --count "${report_head_commit}..${report_upstream_commit}")"
+        range="$(git rev-parse --short "${report_head_commit}")..$(git rev-parse --short "${report_upstream_commit}")"
+
+        # A commit, rather than the remote-tracking branch, is given as the
+        # start point, so that the branch's upstream branch is not changed.
+        # Git refuses to move a branch that is in use in any worktree.
+        if git branch --force "${report_branch}" "${report_upstream_commit}" >/dev/null; then
+          print_success "Fast-forwarded '${report_branch}' by $(_count "${behind_count}" commit) to '${report_upstream}' (${range})."
+        else
+          failures=$((failures + 1))
+          print_error "Failed to fast-forward '${report_branch}' to '${report_upstream}'."
+          print_hint "Nothing was changed in '${report_branch}'. Check that no rebase or bisect of it is in progress in any worktree."
+        fi
+        ;;
+      create)
+        if git branch --quiet --track "${report_branch}" "refs/remotes/${report_upstream}"; then
+          print_success "Created branch '${report_branch}', tracking '${report_upstream}' ($(git rev-parse --short "${report_upstream_commit}"))."
+        else
+          failures=$((failures + 1))
+          print_error "Failed to create branch '${report_branch}' from '${report_upstream}'."
+          print_hint "Create it with 'git branch --track ${report_branch} ${report_upstream}'."
+        fi
+        ;;
+    esac
+  done <<EOF
+${plan}
+EOF
+
+  if [ "${failures}" -gt 0 ]; then
+    return 1
+  fi
+  return 0
 }
 
 main "$@"
