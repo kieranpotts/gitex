@@ -77,7 +77,7 @@ each command.
 ## Undoing changes
 - [x] `git uncommit`
 - [x] `git discard`
-- [ ] `git unstage`
+- [x] `git unstage`
 - [x] `git undo`
 - [ ] `git rewind` (Planned)
 

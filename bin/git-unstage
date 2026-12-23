@@ -2,12 +2,31 @@
 set -eu
 
 #
-# git-unstage - Alias for `git reset --mixed HEAD`, which just
-# removes everything from the staging index, returning those
-# changes to the working directory.
+# git-unstage - Remove all changes from the staging index, keeping them in the
+# working tree. This is an alias for `git reset`.
+#
+# Every staged change in the whole repository is unstaged, even when the
+# command is run from a subdirectory, so that the index matches the last
+# commit again. The changes themselves are kept in the working tree, where they
+# can be staged again, so nothing is lost. Files that were newly staged become
+# untracked again. In a repository with no commits yet, every file is removed
+# from the index.
+#
+# Unlike `git reset` with no arguments, the command does not cancel a merge,
+# cherry-pick, or revert that is in progress. It refuses to run while there are
+# unresolved merge conflicts, because unstaging would lose the record of the
+# conflicts.
+#
+# See also `git track`, which stages changes, `git untrack`, which removes
+# files from the index so that their deletion is committed, and `git discard`,
+# which discards working changes.
 #
 # Usage:
 #   $ git unstage [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -15,34 +34,117 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git unstage [--no-color]
+
+Remove all changes from the staging index, keeping them in the working
+tree. This is an alias for 'git reset'. Every staged change in the whole
+repository is unstaged, and newly staged files become untracked again.
+Nothing is lost.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git unstage
+EOF
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-unstage accepts no arguments other than --no-color."
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git unstage --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git reset
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git unstage' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
+
+  # Unstaging a file with merge conflicts would replace its conflict stages in
+  # the index, so that Git no longer knows that the file is in conflict.
+  if [ -n "$(git ls-files --unmerged)" ]; then
+    print_error "Cannot unstage changes while there are unresolved merge conflicts."
+    print_hint "Resolve the conflicts first, or abort the operation that caused them, eg. with 'git merge --abort'."
+    return 1
+  fi
+
+  # List the files whose staged version differs from the last commit, or every
+  # staged file on a branch with no commits yet. The names are relative to the
+  # root of the repository, one per line. Rename detection is turned off, so
+  # that a renamed file counts as two files, the old and the new.
+  if ! staged_files="$(git diff --cached --name-only --no-renames)"; then
+    print_error "Failed to list the staged changes."
+    return 1
+  fi
+
+  if [ -z "${staged_files}" ]; then
+    print_info "No changes to unstage."
+    return 0
+  fi
+
+  # Reset the index to the last commit, or empty it on a branch with no commits
+  # yet. The `:/` pathspec covers the whole repository, even from a
+  # subdirectory. Unlike a plain `git reset`, a reset with a pathspec does not
+  # cancel a merge in progress. Git's own error messages, eg. when the index is
+  # locked, are passed through to the user.
+  if ! git reset --quiet -- :/; then
+    print_error "Failed to unstage the changes."
+    return 1
+  fi
+
+  count="$(printf '%s\n' "${staged_files}" | grep -c '')"
+  if [ "${count}" = 1 ]; then
+    print_success "Unstaged changes to 1 file."
+  else
+    print_success "Unstaged changes to ${count} files."
+  fi
 }
 
 main "$@"
