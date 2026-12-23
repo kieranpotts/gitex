@@ -2,8 +2,18 @@
 set -eu
 
 #
-# git-versions - List tags prefixed with the lowercase letter "v",
-# sorted numerically.
+# git-versions - List the version tags, sorted numerically.
+#
+# A version tag is one whose name starts with the lowercase letter "v",
+# followed by a digit, eg. `v1.2.0`. The highest version is at the top of the
+# list. Each tag is shown with the relative date of the commit that it points
+# to, in the same layout as `git tags`.
+#
+# The version numbers are compared numerically, part by part, so `v1.10.0`
+# sorts above `v1.9.0`. A pre-release, such as `v1.0.0-rc.1`, sorts below the
+# release of the same version, `v1.0.0`.
+#
+# Use `git tags` to list all tags, sorted by commit date.
 #
 # Usage:
 #   $ git versions [--no-color]
@@ -13,6 +23,17 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+
+# The tags that are listed, as a pattern for `git for-each-ref`.
+version_tags='refs/tags/v[0-9]*'
+
+# The format of a tag's date, for `git for-each-ref`. The date of the commit
+# that an annotated tag points to, else the date that the tag object or commit
+# was created, given in the format named by the argument, eg. `relative`.
+_tag_date() {
+  printf '%s' "%(if)%(*committerdate)%(then)%(*committerdate:$1)%(else)%(creatordate:$1)%(end)"
+  return 0
+}
 
 main() {
   unexpected=""
@@ -39,9 +60,44 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git tag --list --sort=-version:refname v*
+  # There is nothing to list in a repository with no version tags.
+  if [ -z "$(git for-each-ref --count=1 "${version_tags}")" ]; then
+    return 0
+  fi
+
+  # List the date of each version tag. A tag with no date gives an empty line.
+  dates="$(git for-each-ref --format="$(_tag_date relative)" "${version_tags}")"
+
+  # Find the width of the widest date, so that the tag names line up. The
+  # width is counted in bytes, which is never less than the width on screen,
+  # so that the names line up whatever the characters and the shell.
+  date_width="$(printf '%s\n' "${dates}" | LC_ALL=C awk '
+    length($0) > date_width { date_width = length($0) }
+    END { print date_width + 0 }
+  ')"
+
+  # Git colors the output itself, by the same rules as the GitEx messages.
+  if color_enabled 1; then
+    color_mode=always
+  else
+    color_mode=never
+  fi
+
+  # Sort by version, highest first. The suffix "-" makes Git sort a
+  # pre-release, eg. `v1.0.0-rc.1`, below the release, `v1.0.0`.
+  git -c versionsort.suffix=- for-each-ref \
+    --sort=-version:refname \
+    --color="${color_mode}" \
+    --format="%(color:green)%(align:${date_width})$(_tag_date relative)%(end)%(color:reset)  %(refname:lstrip=2)" \
+    "${version_tags}"
+
+  return 0
 }
 
 main "$@"

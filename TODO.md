@@ -49,7 +49,7 @@ each command.
 
 ## Tagging
 - [x] `git tags`
-- [ ] `git versions`
+- [x] `git versions`
 
 ## Staging
 - [x] `git state`
