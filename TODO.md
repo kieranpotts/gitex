@@ -60,7 +60,7 @@ each command.
 
 ## Ignoring
 - [ ] `git ignored`
-- [ ] `git ignore`
+- [x] `git ignore`
 - [ ] `git unignore`
 
 ## Committing

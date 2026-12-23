@@ -2,26 +2,38 @@
 set -eu
 
 #
-# git-ignore - Permanently keep local changes to a file path out of Git's
-# staging index.
+# git-ignore - Ignore local changes to tracked files, by marking them "assume
+# unchanged" in the staging index. This is an alias for
+# `git update-index --assume-unchanged` and the opposite of the `git unignore`
+# alias.
 #
-# This alias uses the `git update-index` operation to tell Git to assume that any
-# changes made to the path can be ignored. This can be useful, for example, for
-# making local-specific changes to environment configuration files that are
-# checked in to source control. But this operation should be used sparingly, and
-# be aware that unexpected behaviors can arise with other operations such as
-# `git stash`.
+# Git stops checking the marked files for changes, so changes made to them are
+# not shown by `git status` and are not staged by `git add`. This can be
+# useful, for example, for local changes to a configuration file that is
+# checked in to source control. The mark is kept in the local staging index
+# only. It is not committed, and it is not shared with other clones.
 #
-# Usage: `git ignore path/to/file.ext`
+# The path is relative to the current directory, as for `git add`, and it may
+# be a file, a directory, or a glob pattern. Every tracked file at the path is
+# marked. Untracked files cannot be marked, and they are not affected by this
+# command. Use a `.gitignore` file to ignore untracked files instead.
 #
-# Use `git unignore [path]` to undo this operation, and `git ignored` to list all
-# the paths that are currently ignored.
+# Use this command sparingly. The mark is a hint that Git uses to improve its
+# performance, and Git does not promise to respect it. Git fails, rather than
+# overwrite the local changes, when an operation such as a merge or a checkout
+# needs to update a marked file, and `git stash` does not stash the changes.
 #
-# See also `git track`/`git untrack`, which is a similar operation but temporary
-# and safer.
+# Use `git unignore <path>` to undo this operation, and `git ignored` to list
+# all the files whose changes are currently ignored.
+#
+# See also `git untrack`, which stops tracking the files altogether.
 #
 # Usage:
-#   $ git ignore [<path>] [--no-color]
+#   $ git ignore <path> [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -29,44 +41,128 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git ignore <path> [--no-color]
+
+Ignore local changes to tracked files, by marking them "assume unchanged"
+in the staging index. This is an alias for
+'git update-index --assume-unchanged', and the opposite of 'git unignore'.
+Changes to the files are no longer shown by 'git status', nor staged by
+'git add'. Untracked files are not affected. Use .gitignore for those.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git ignore .env
+  $ git ignore config
+  $ git ignore '*.local.yml'
+EOF
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  path=""
+  has_path=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_path}" = false ]; then
+          path="$1"
+          has_path=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-ignore accepts no arguments other than --no-color."
+  # A path is required, so that changes to the whole working tree are never
+  # ignored by accident.
+  if [ "${has_path}" = false ] && [ -z "${usage_error}" ]; then
+    usage_error="A path is required."
+  fi
+
+  if [ "${has_path}" = true ] && [ -z "${path}" ] && [ -z "${usage_error}" ]; then
+    usage_error="Path cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git ignore --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  # Reference:
-  # https://mirrors.edge.kernel.org/pub/software/scm/git/docs/git-update-index.html
-
-  file="${1}"
-  if [ -z "${file}" ]; then
-    print_error "A file path is required."
-    exit 1
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
 
-  path=${1:-.}
-  git update-index --assume-unchanged "${path}"
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git ignore' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
+
+  # `git update-index` takes only the paths of tracked files, so the path is
+  # first matched against the tracked files with `git ls-files`, which accepts
+  # a directory or a glob pattern. Each file is listed on its own line,
+  # relative to the current directory. A path with unusual characters is
+  # quoted, so it never contains a newline. Git's own error messages, eg. for
+  # a path outside the repository, are passed through to the user.
+  if ! files="$(git ls-files -- "${path}")"; then
+    print_error "Failed to ignore '${path}'."
+    return 1
+  fi
+
+  if [ -z "${files}" ]; then
+    print_error "No tracked files match '${path}'."
+    print_hint "Only tracked files can be ignored. Use a .gitignore file to ignore untracked files."
+    return 1
+  fi
+
+  # `--stdin` reads the paths one per line, relative to the current directory,
+  # and unquotes any quoted path. Git's own error messages, eg. when the index
+  # is locked, are passed through to the user.
+  if ! printf '%s\n' "${files}" | git update-index --assume-unchanged --stdin; then
+    print_error "Failed to ignore '${path}'."
+    return 1
+  fi
+
+  count="$(printf '%s\n' "${files}" | grep -c '')"
+  if [ "${count}" = 1 ]; then
+    print_success "Ignoring changes to 1 file."
+  else
+    print_success "Ignoring changes to ${count} files."
+  fi
 }
 
 main "$@"
