@@ -196,3 +196,14 @@ alongside the automated tests.
       portability problems that the Debian-based dev container and the
       Ubuntu-based CI runners cannot. It is not suitable as the dev container
       base, because of its musl libc, so it belongs in CI only.
+
+### Miscellany
+
+- [ ] Make sure underlying Git commands are printed out, unless verbosity is
+      turned off.
+
+- [ ] Integration tests?
+
+- [ ] GitHub Page?
+
+- [ ] Review open issues
