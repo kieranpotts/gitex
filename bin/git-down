@@ -2,17 +2,50 @@
 set -eu
 
 #
-# git-down - Shortcut for `git pull` with the rebase merge strategy
-# (ie. `git pull --rebase`).
+# git-down - Pull the latest commits down from the upstream branch, rebasing
+# any local commits on top of them, as with `git pull --rebase`.
 #
-# Any WIP is stashed and will be returned to the working tree after the `pull`
-# operation. Cleans up references to non-existent remote branches (`--prune`).
+# The remote of the current branch's upstream branch is fetched, with
+# `--prune`, so that remote-tracking branches whose branches have been deleted
+# from the remote are removed. Then the current branch is rebased onto its
+# upstream branch, with `git rebase --fork-point`, which is what
+# `git pull --rebase` does. If the current branch has no commits of its own,
+# it is simply fast-forwarded. No merge commit is ever made.
 #
-# See also the `git up` alias, which mirrors this, and `git sync`, which
+# If the current branch tracks no upstream branch, the branch of the same name
+# on the default remote is used instead, if there is one. The default remote is
+# named by the `GITEX_DEFAULT_REMOTE_NAME` environment variable, and is
+# "origin" if that is not set. The branch's tracking configuration is not
+# changed.
+#
+# If the upstream branch has no commits that are not already in the current
+# branch, there is nothing to do, and nothing is changed.
+#
+# Staged and working changes to tracked files are stashed before the rebase,
+# and restored afterwards, staged changes included. Untracked files are left
+# in place. If the rebase would overwrite an untracked file, Git refuses and
+# nothing is changed. If the restored changes conflict with the pulled
+# commits, they are applied with conflict markers, and also kept in the stash
+# list.
+#
+# If the rebase causes conflicts, it is aborted, the conflicting files are
+# listed, and the branch, the staging index, and the working tree are restored
+# to how they were before the command was run. The fetched commits are kept in
+# the remote-tracking branches.
+#
+# The command fails if `HEAD` is detached, if the current branch has no commits
+# yet, or if a merge, rebase, cherry-pick, or revert is in progress. It also
+# fails if the upstream branch no longer exists, or the fetch fails.
+#
+# See also the `git up` alias, which mirrors this one, and `git sync`, which
 # combines the two into a single operation.
 #
 # Usage:
 #   $ git down [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -20,42 +53,333 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git down [--no-color]
+
+Fetch the upstream branch of the current branch, and rebase the current
+branch onto it, as with 'git pull --rebase'. If the branch tracks no
+upstream branch, the branch of the same name on the default remote is used.
+Uncommitted changes are stashed for the rebase, and restored afterwards. If
+the rebase causes conflicts, then the branch is not changed.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Environment:
+  GITEX_DEFAULT_REMOTE_NAME  The default remote. Defaults to 'origin'.
+
+Examples:
+  $ git down
+  $ GITEX_DEFAULT_REMOTE_NAME=upstream git down
+EOF
+}
+
+# Print the name of the operation in progress, if any, that a rebase would
+# interfere with. Print nothing if none is in progress.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  fi
+  return 0
+}
+
+# Print the output of a failed Git command to stderr, without Git's hints,
+# which advise on continuing a rebase that has since been aborted.
+# Usage: _print_git_errors "<output>"
+_print_git_errors() {
+  printf '%s\n' "$1" | grep -v -e '^hint:' -e '^$' >&2 || true
+  return 0
+}
+
+# Fetch from the given remote, pruning deleted branches. Git's own error
+# messages are passed through.
+# Usage: _fetch "<remote>"
+_fetch() {
+  if ! git fetch --quiet --prune "$1"; then
+    print_error "Failed to fetch from remote '$1'."
+    print_hint "Nothing was changed. Check the remote's URL with 'git remote -v'."
+    return 1
+  fi
+  return 0
+}
+
+# Print "1 <noun>" or "<count> <noun>s".
+# Usage: _count "<count>" "<noun>"
+_count() {
+  if [ "$1" -eq 1 ]; then
+    printf '%s %s\n' "$1" "$2"
+  else
+    printf '%s %ss\n' "$1" "$2"
+  fi
+  return 0
+}
+
+# Restore the changes that were stashed before the rebase, staged changes
+# included, then drop them from the stash list. If the staging index cannot be
+# restored, restore the working changes only, keep the changes in the stash
+# list, and set `restored_unstaged`. Return 1, keeping the changes in the stash
+# list, if the working changes conflict with the rebased commits.
+_restore_changes() {
+  restored_unstaged=false
+  if [ -z "${stash_commit}" ]; then
+    return 0
+  fi
+
+  # Git refuses to restore the staging index before it touches the working
+  # tree, so the working tree is still clean if `--index` fails that way.
+  if ! git stash apply --index --quiet "${stash_commit}" >/dev/null 2>&1; then
+    if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null \
+      || ! git stash apply --quiet "${stash_commit}" >/dev/null 2>&1; then
+      return 1
+    fi
+    restored_unstaged=true
+    return 0
+  fi
+
+  if [ "$(git rev-parse -q --verify refs/stash 2>/dev/null || true)" = "${stash_commit}" ]; then
+    git stash drop --quiet >/dev/null 2>&1 || true
+  fi
+  return 0
+}
+
+# Print a hint on restoring the changes that were stashed before the rebase,
+# if there were any.
+_print_stash_hint() {
+  if [ -n "${stash_commit}" ]; then
+    print_hint "Your uncommitted changes are saved in the stash. Run 'git stash pop --index' to restore them."
+  fi
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-down accepts no arguments other than --no-color."
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git down --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  initialStashCount=$(git rev-list --walk-reflogs --count refs/stash 2> /dev/null)
-  git stash push --include-untracked
-
-  git pull --rebase --prune
-
-  newStashCount=$(git rev-list --walk-reflogs --count refs/stash 2> /dev/null)
-  if [ "${newStashCount:-0}" != "${initialStashCount:-0}" ]; then
-    git stash pop
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
+
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git down' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
+
+  # A rebase now would interfere with the operation in progress.
+  operation="$(_operation_in_progress)"
+  if [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish the ${operation}, or abort it with 'git ${operation} --abort', then try again."
+    return 1
+  fi
+
+  # A branch must be checked out. Strip the prefix by hand, rather than with
+  # `--short`, which would print `heads/<branch>` if a tag had the same name as
+  # the branch.
+  if ! head_ref="$(git symbolic-ref --quiet HEAD 2>/dev/null)"; then
+    print_error "HEAD is detached, so no branch is checked out."
+    print_hint "Switch to the branch to pull into, eg. 'git switch main'."
+    return 1
+  fi
+  current="${head_ref#refs/heads/}"
+
+  if ! old_head="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)"; then
+    print_error "Branch '${current}' has no commits yet."
+    print_hint "To pull the first commits, run 'git pull' with the remote and branch to pull from."
+    return 1
+  fi
+
+  # Find the upstream branch. Git names its remote-tracking branch even if the
+  # branch has since been deleted from the remote. A remote of "." means that
+  # the upstream branch is a local branch, so there is nothing to fetch.
+  upstream_remote="$(git config --get "branch.${current}.remote" 2>/dev/null || true)"
+  upstream_ref="$(git for-each-ref --format='%(upstream)' "${head_ref}" 2>/dev/null || true)"
+  upstream_name="$(git for-each-ref --format='%(upstream:short)' "${head_ref}" 2>/dev/null || true)"
+
+  if [ -n "${upstream_ref}" ]; then
+    if [ "${upstream_remote}" != . ] && ! _fetch "${upstream_remote}"; then
+      return 1
+    fi
+
+    if ! upstream_commit="$(git rev-parse -q --verify "${upstream_ref}^{commit}" 2>/dev/null)"; then
+      print_error "The upstream branch '${upstream_name}' no longer exists."
+      print_hint "Push the branch again, or stop tracking it with 'git branch --unset-upstream'."
+      return 1
+    fi
+  elif [ -n "$(git config --get "branch.${current}.merge" 2>/dev/null || true)" ]; then
+    print_error "Cannot find the remote-tracking branch of the upstream branch of '${current}'."
+    print_hint "Run 'git pull --rebase' instead."
+    return 1
+  else
+
+    # Fall back on the branch of the same name on the default remote.
+    remote="${GITEX_DEFAULT_REMOTE_NAME:-origin}"
+    if ! git remote get-url "${remote}" >/dev/null 2>&1; then
+      print_error "Branch '${current}' has no upstream branch, and there is no remote '${remote}'."
+      print_hint "Set an upstream branch with 'git branch --set-upstream-to=<remote>/<branch>'."
+      return 1
+    fi
+
+    if ! _fetch "${remote}"; then
+      return 1
+    fi
+
+    upstream_ref="refs/remotes/${remote}/${current}"
+    upstream_name="${remote}/${current}"
+    if ! upstream_commit="$(git rev-parse -q --verify "${upstream_ref}^{commit}" 2>/dev/null)"; then
+      print_error "Branch '${current}' has no upstream branch, and remote '${remote}' has no branch '${current}'."
+      print_hint "Push the branch and track it with 'git push --set-upstream ${remote} ${current}'."
+      return 1
+    fi
+    print_info "Branch '${current}' has no upstream branch, so pulling from '${upstream_name}'."
+  fi
+
+  # Nothing to do if the upstream branch's commits are all in the current
+  # branch already. That includes the case where the two point to the same
+  # commit. Then a rebase would leave the branch as it is.
+  if git merge-base --is-ancestor "${upstream_commit}" "${old_head}"; then
+    print_info "Already up to date. Branch '${current}' contains '${upstream_name}'."
+    return 0
+  fi
+
+  # Stash the staged and working changes to tracked files, so that the rebase
+  # starts from a clean working tree, and they can be restored exactly
+  # afterwards. Until then, they are kept safe in the stash list.
+  stash_commit=""
+  if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null; then
+    old_stash="$(git rev-parse -q --verify refs/stash 2>/dev/null || true)"
+    if ! stash_output="$(git stash push --quiet \
+      --message "git down: uncommitted changes on '${current}'" 2>&1)"; then
+      _print_git_errors "${stash_output}"
+      print_error "Failed to stash the uncommitted changes."
+      print_hint "Commit or stash them yourself, then try again."
+      return 1
+    fi
+    stash_commit="$(git rev-parse -q --verify refs/stash 2>/dev/null || true)"
+    if [ "${stash_commit}" = "${old_stash}" ]; then
+      stash_commit=""
+    fi
+  fi
+
+  # Rebase onto the full ref name, so that a tag with the same name as the
+  # branch cannot be picked instead. `--fork-point` leaves out any commits
+  # that the upstream branch has dropped, as `git pull --rebase` does. Git's
+  # output is captured, in English so that its hints can be recognized,
+  # because its advice on continuing the rebase does not apply once the rebase
+  # has been aborted.
+  if ! rebase_output="$(LC_ALL=C GIT_REFLOG_ACTION=down \
+    git rebase --quiet --no-autostash --fork-point "${upstream_ref}" 2>&1)"; then
+    conflicts="$(git diff --name-only --diff-filter=U 2>/dev/null || true)"
+
+    if [ "$(_operation_in_progress)" = rebase ] \
+      && ! git rebase --abort >/dev/null 2>&1; then
+      _print_git_errors "${rebase_output}"
+      print_error "Failed to rebase '${current}' onto '${upstream_name}', and to restore the previous state."
+      print_hint "Run 'git rebase --abort' to undo the rebase."
+      _print_stash_hint
+      return 1
+    fi
+
+    if [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" != "${old_head}" ]; then
+      _print_git_errors "${rebase_output}"
+      print_error "Failed to rebase '${current}' onto '${upstream_name}', and to restore the previous state."
+      print_hint "Run 'git reset --keep $(git rev-parse --short "${old_head}")' to restore the branch."
+      _print_stash_hint
+      return 1
+    fi
+
+    if [ -n "${conflicts}" ]; then
+      print_error "Rebasing '${current}' onto '${upstream_name}' causes conflicts."
+      printf '%s\n' "${conflicts}" | while IFS= read -r conflict; do
+        printf '  %s\n' "${conflict}" >&2
+      done
+      print_hint "Nothing was changed. To resolve the conflicts by hand, run 'git pull --rebase'."
+    else
+      _print_git_errors "${rebase_output}"
+      print_error "Failed to rebase '${current}' onto '${upstream_name}'."
+      print_hint "Nothing was changed."
+    fi
+
+    # The branch is back where it started, so the changes apply cleanly.
+    if ! _restore_changes; then
+      print_warning "Your uncommitted changes could not be restored, and were kept in the stash."
+      _print_stash_hint
+    elif [ "${restored_unstaged}" = true ]; then
+      print_warning "Your staged changes could not be restored, and were kept in the stash."
+      print_hint "Your working changes were restored, but not your staged changes. Drop the stash entry with 'git stash drop' once you no longer need it."
+    fi
+    return 1
+  fi
+
+  new_head="$(git rev-parse HEAD)"
+  pulled_count="$(git rev-list --count "${old_head}..${upstream_commit}")"
+  local_count="$(git rev-list --count "${upstream_commit}..${new_head}")"
+  range="$(git rev-parse --short "${old_head}")..$(git rev-parse --short "${new_head}")"
+  print_success "Pulled $(_count "${pulled_count}" commit) from '${upstream_name}' into '${current}' (${range})."
+  if [ "${local_count}" -eq 1 ]; then
+    print_info "1 local commit was rebased on top of them."
+  elif [ "${local_count}" -gt 1 ]; then
+    print_info "${local_count} local commits were rebased on top of them."
+  fi
+
+  if ! _restore_changes; then
+    print_warning "Your uncommitted changes conflict with the pulled commits, and were kept in the stash."
+    print_hint "Resolve the conflicts in the working tree, then drop the stash entry with 'git stash drop'."
+  elif [ "${restored_unstaged}" = true ]; then
+    print_warning "Your staged changes conflict with the pulled commits, and were kept in the stash."
+    print_hint "Your working changes were restored, but not your staged changes. Drop the stash entry with 'git stash drop' once you no longer need it."
+  fi
+  return 0
 }
 
 main "$@"

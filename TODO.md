@@ -87,7 +87,7 @@ each command.
 - [ ] `git pick`
 
 ## Pushing and pulling
-- [ ] `git down`
+- [x] `git down`
 - [ ] `git up`
 - [ ] `git sync`
 - [ ] `git push-all`
