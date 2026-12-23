@@ -2,12 +2,41 @@
 set -eu
 
 #
-# git-push-all - Push changes in all local branches to their tracked
-# branches in the remote repository. Defaults to the "origin" remote
-# unless otherwise specified.
+# git-push-all - Push the new commits of all local branches to their upstream
+# branches on a remote, the default remote unless another one is named.
+#
+# The remote is fetched first, with `--prune`, so that the command knows the
+# state of each upstream branch. Then every local branch that tracks a branch
+# of the same name on the remote, and has new commits, is pushed to it, in a
+# single `git push`. Annotated tags that point to the pushed commits are
+# pushed too, with `--follow-tags`. Nothing is ever force-pushed, and
+# uncommitted changes are never pushed. No branch is checked out.
+#
+# The remote is the one given on the command line. Otherwise it is the default
+# remote, named by the `GITEX_DEFAULT_REMOTE_NAME` environment variable, and
+# "origin" if that is not set.
+#
+# A branch is skipped, and nothing is pushed from it, if it tracks no upstream
+# branch, if it tracks a local branch or a branch on another remote, or if it
+# tracks a branch with a different name, as with `push.default=simple`. It is
+# also skipped if its upstream branch no longer exists on the remote. Use
+# `git up` to push such a branch on its own. A branch that is behind its
+# upstream branch has nothing to push. A branch that has diverged from its
+# upstream branch is not pushed, and counts as a failure.
+#
+# Each branch is reported on its own line: pushed, up to date, behind,
+# skipped with the reason, or failed. A failure does not stop the other
+# branches from being pushed. The command exits with status 1 if any branch or
+# tag failed to push, if the remote does not exist, or if the fetch fails.
+#
+# See also the `git up` alias, which pushes the current branch only.
 #
 # Usage:
 #   $ git push-all [<remote>] [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -15,50 +44,416 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git push-all [<remote>] [--no-color]
+
+Push the new commits of every local branch that tracks a branch of the same
+name on the remote, together with any annotated tags that point to them.
+Branches that track no upstream branch, or one on another remote or with
+another name, are skipped. Nothing is ever force-pushed, and a branch that
+has diverged from its upstream branch is not pushed.
+
+Arguments:
+  <remote>    The remote to push to. Defaults to the default remote.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Environment:
+  GITEX_DEFAULT_REMOTE_NAME  The default remote. Defaults to 'origin'.
+
+Examples:
+  $ git push-all
+  $ git push-all upstream
+EOF
+}
+
+# Fetch from the given remote, pruning deleted branches. Git's own error
+# messages are passed through.
+# Usage: _fetch "<remote>"
+_fetch() {
+  if ! git fetch --quiet --prune "$1"; then
+    print_error "Failed to fetch from remote '$1'."
+    print_hint "Nothing was pushed. Check the remote's URL with 'git remote -v'."
+    return 1
+  fi
+  return 0
+}
+
+# Print "1 <noun>" or "<count> <noun>s".
+# Usage: _count "<count>" "<noun>"
+_count() {
+  if [ "$1" -eq 1 ]; then
+    printf '%s %s\n' "$1" "$2"
+  else
+    printf '%s %ss\n' "$1" "$2"
+  fi
+  return 0
+}
+
+# Decide what to do with a local branch, from the state of its upstream branch
+# on the remote. Set `plan_state` to one of "no-upstream", "local",
+# "other-remote", "renamed", "no-tracking-ref", "gone", "current", "ahead",
+# "behind", or "diverged". Set `plan_upstream` to the short name of the
+# upstream branch, `plan_upstream_commit` and `plan_head_commit` to the commits
+# that the two branches point to, and `plan_detail` to the upstream branch's
+# remote, where it is another remote.
+# Usage: _plan_branch "<full branch ref>"
+_plan_branch() {
+  plan_branch="${1#refs/heads/}"
+  plan_state=""
+  plan_upstream=""
+  plan_upstream_commit=""
+  plan_detail=""
+  plan_head_commit="$(git rev-parse -q --verify "$1^{commit}" 2>/dev/null || true)"
+
+  # Git names the remote-tracking branch of the upstream branch even if the
+  # branch has since been deleted from the remote. A remote of "." means that
+  # the upstream branch is a local branch.
+  plan_remote="$(git config --get "branch.${plan_branch}.remote" 2>/dev/null || true)"
+  plan_merge="$(git config --get "branch.${plan_branch}.merge" 2>/dev/null || true)"
+  plan_tracking_ref="$(git for-each-ref --format='%(upstream)' "$1" 2>/dev/null || true)"
+
+  if [ -z "${plan_remote}" ] || [ -z "${plan_merge}" ]; then
+    plan_state="no-upstream"
+    return 0
+  elif [ "${plan_remote}" != "${remote}" ]; then
+    if [ "${plan_remote}" = . ]; then
+      plan_state="local"
+      plan_upstream="${plan_merge#refs/heads/}"
+    else
+      plan_state="other-remote"
+      plan_detail="${plan_remote}"
+    fi
+    return 0
+  fi
+
+  plan_upstream="$(git for-each-ref --format='%(upstream:short)' "$1" 2>/dev/null || true)"
+  if [ -z "${plan_upstream}" ]; then
+    plan_upstream="${remote}/${plan_merge#refs/heads/}"
+  fi
+
+  # Like `push.default=simple`, push only to a branch of the same name. A
+  # branch made with `git switch -c <branch> origin/main` would otherwise be
+  # pushed to `main`.
+  if [ "${plan_merge}" != "$1" ]; then
+    plan_state="renamed"
+  elif [ -z "${plan_tracking_ref}" ] || [ -z "${plan_head_commit}" ]; then
+    plan_state="no-tracking-ref"
+  elif ! plan_upstream_commit="$(git rev-parse -q --verify "${plan_tracking_ref}^{commit}" 2>/dev/null)"; then
+    plan_upstream_commit=""
+    plan_state="gone"
+  elif [ "${plan_upstream_commit}" = "${plan_head_commit}" ]; then
+    plan_state="current"
+  elif git merge-base --is-ancestor "${plan_upstream_commit}" "${plan_head_commit}"; then
+    plan_state="ahead"
+  elif git merge-base --is-ancestor "${plan_head_commit}" "${plan_upstream_commit}"; then
+    plan_state="behind"
+  else
+    plan_state="diverged"
+  fi
+  return 0
+}
+
+# Read the output of `git push --porcelain`, merged with its stderr. Collect
+# the result of each pushed branch in `push_results`, one line per branch, as
+# "<ref>:<ok|rejected>:<summary>". Collect the names of the pushed tags in
+# `pushed_tags`, and the rejected tags in `rejected_tags`, one line per tag, as
+# "<ref>:<summary>". Pass Git's other messages, such as those from the remote,
+# through to stderr, leaving out the lines that only repeat what this script
+# reports itself.
+# Usage: _read_push_output "<output>"
+_read_push_output() {
+  push_results=""
+  pushed_tags=""
+  tag_count=0
+  rejected_tags=""
+  push_tab="$(printf '\t')"
+
+  while IFS= read -r push_line; do
+    case "${push_line}" in
+      "" | "To "* | Done | "Everything up-to-date" | "hint:"* \
+        | "error: failed to push some refs to "*)
+        ;;
+      ?"${push_tab}"*)
+        push_flag="${push_line%"${push_line#?}"}"
+        push_rest="${push_line#??}"
+        push_refs="${push_rest%%"${push_tab}"*}"
+        push_summary="${push_rest#*"${push_tab}"}"
+        push_destination="${push_refs#*:}"
+        if [ "${push_flag}" = "!" ]; then
+          push_outcome="rejected"
+        else
+          push_outcome="ok"
+        fi
+        case "${push_destination}" in
+          refs/tags/*)
+            if [ "${push_outcome}" = rejected ]; then
+              rejected_tags="${rejected_tags}${push_destination}:${push_summary}
+"
+            elif [ "${push_flag}" = "*" ]; then
+              tag_count=$((tag_count + 1))
+              if [ -z "${pushed_tags}" ]; then
+                pushed_tags="${push_destination#refs/tags/}"
+              else
+                pushed_tags="${pushed_tags}, ${push_destination#refs/tags/}"
+              fi
+            fi
+            ;;
+          *)
+            push_results="${push_results}${push_destination}:${push_outcome}:${push_summary}
+"
+            ;;
+        esac
+        ;;
+      *)
+        printf '%s\n' "${push_line}" >&2
+        ;;
+    esac
+  done <<EOF
+$1
+EOF
+  return 0
+}
+
+# Look up the result of pushing a ref. Set `result_outcome` to "ok",
+# "rejected", or "" if Git reported nothing for the ref, and `result_summary`
+# to Git's summary of the result.
+# Usage: _push_result "<full ref>"
+_push_result() {
+  result_outcome=""
+  result_summary=""
+  while IFS=: read -r result_ref result_line_outcome result_line_summary; do
+    if [ "${result_ref}" = "$1" ]; then
+      result_outcome="${result_line_outcome}"
+      result_summary="${result_line_summary}"
+    fi
+  done <<EOF
+${push_results}
+EOF
+  return 0
+}
+
+# Report a ref that failed to push, giving Git's reason if it is known.
+# Usage: _report_push_failure "<what>" "<where>" "<summary>"
+_report_push_failure() {
+  case "$3" in
+    *"("*")"*)
+      failure_reason="${3#*(}"
+      print_error "Failed to push $1 to $2 (${failure_reason%%)*})."
+      print_hint "Run 'git fetch' to see the new state of the remote, then try again."
+      ;;
+    *)
+      print_error "Failed to push $1 to $2."
+      print_hint "Check that you can push to remote '${remote}', with 'git remote -v'."
+      ;;
+  esac
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  help=false
+  remote=""
+  has_remote=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_remote}" = false ]; then
+          remote="$1"
+          has_remote=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-push-all accepts no arguments other than --no-color."
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git push-all --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  # Get the name of the remote repository, default to origin.
-  remote=${1:-origin}
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git push-all' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  # Get the name of the current checked out branch.
-  current_branch=$(git rev-parse --abbrev-ref HEAD)
+  if [ "${has_remote}" = false ]; then
+    remote="${GITEX_DEFAULT_REMOTE_NAME:-origin}"
+  fi
 
-  # Get the names of all local branches except the trunk branch
-  branches=$(git branch --format='%(refname:short)')
+  if [ -z "${remote}" ] || ! git remote get-url "${remote}" >/dev/null 2>&1; then
+    print_error "There is no remote '${remote}'."
+    print_hint "List the remotes with 'git remote -v', or add this one with 'git remote add ${remote} <url>'."
+    return 1
+  fi
 
-  # Push each branch.
-  for branch in ${branches}; do
-    git checkout "${branch}"
-    git push "${remote}" "${branch}" --follow-tags --force-with-lease
-  done
+  if ! _fetch "${remote}"; then
+    return 1
+  fi
 
-  # Switch back to the original checked-out branch.
-  git checkout "${current_branch}"
+  branch_refs="$(git for-each-ref --format='%(refname)' refs/heads/ 2>/dev/null || true)"
+  if [ -z "${branch_refs}" ]; then
+    print_info "There are no local branches to push."
+    return 0
+  fi
+
+  # Plan what to do with each branch, before anything is pushed, and collect
+  # the branches to push in the positional parameters. Each line of the plan
+  # is "<branch>:<state>:<upstream>:<upstream commit>:<head commit>:<detail>".
+  # Branch names, upstream names, and commit hashes cannot contain colons, but
+  # the detail, a remote, can, so it comes last.
+  plan=""
+  set --
+  while IFS= read -r branch_ref; do
+    _plan_branch "${branch_ref}"
+    plan="${plan}${plan_branch}:${plan_state}:${plan_upstream}:${plan_upstream_commit}:${plan_head_commit}:${plan_detail}
+"
+    case "${plan_state}" in
+      ahead | current)
+        set -- "$@" "${branch_ref}:${branch_ref}"
+        ;;
+    esac
+  done <<EOF
+${branch_refs}
+EOF
+
+  # Push the branches in a single push, with their full ref names, so that a
+  # tag with the same name as a branch cannot be pushed instead, and so that
+  # the push does not depend on the `push.default` setting. The branches that
+  # are up to date are pushed too, so that new tags on them are pushed. Git's
+  # output is captured, in English, so that the result of each ref can be read
+  # from it.
+  push_status=0
+  push_results=""
+  pushed_tags=""
+  tag_count=0
+  rejected_tags=""
+  if [ "$#" -gt 0 ]; then
+    push_output="$(LC_ALL=C git push --porcelain --follow-tags "${remote}" "$@" 2>&1)" \
+      || push_status=$?
+    _read_push_output "${push_output}"
+  fi
+
+  # Report each branch, in the order of their names.
+  failures=0
+  pushed_branches=0
+  while IFS=: read -r report_branch report_state report_upstream report_upstream_commit report_head_commit report_detail; do
+    if [ -z "${report_branch}" ]; then
+      continue
+    fi
+    case "${report_state}" in
+      no-upstream)
+        print_info "Skipped '${report_branch}', which has no upstream branch."
+        ;;
+      local)
+        print_info "Skipped '${report_branch}', which tracks the local branch '${report_upstream}'."
+        ;;
+      other-remote)
+        print_info "Skipped '${report_branch}', which tracks a branch on remote '${report_detail}'."
+        ;;
+      renamed)
+        print_info "Skipped '${report_branch}', which tracks '${report_upstream}', a branch with a different name."
+        ;;
+      no-tracking-ref)
+        print_info "Skipped '${report_branch}', because the remote-tracking branch of its upstream branch cannot be found."
+        ;;
+      gone)
+        print_info "Skipped '${report_branch}', because its upstream branch '${report_upstream}' no longer exists."
+        ;;
+      behind)
+        behind_count="$(git rev-list --count "${report_head_commit}..${report_upstream_commit}")"
+        print_info "Nothing to push from '${report_branch}', which is $(_count "${behind_count}" commit) behind '${report_upstream}'."
+        ;;
+      diverged)
+        failures=$((failures + 1))
+        print_error "Branch '${report_branch}' and '${report_upstream}' have diverged."
+        print_hint "Nothing was pushed from '${report_branch}'. Switch to it, and run 'git pull --rebase' to rebase onto '${report_upstream}', then try again."
+        ;;
+      current | ahead)
+        _push_result "refs/heads/${report_branch}"
+        if [ "${result_outcome}" = rejected ] \
+          || { [ -z "${result_outcome}" ] && [ "${report_state}" = ahead ]; }; then
+          failures=$((failures + 1))
+          _report_push_failure "'${report_branch}'" "'${report_upstream}'" "${result_summary}"
+        elif [ "${report_state}" = current ]; then
+          print_info "Already up to date. Branch '${report_branch}' has no new commits to push to '${report_upstream}'."
+        else
+          pushed_branches=$((pushed_branches + 1))
+          pushed_count="$(git rev-list --count "${report_upstream_commit}..${report_head_commit}")"
+          range="$(git rev-parse --short "${report_upstream_commit}")..$(git rev-parse --short "${report_head_commit}")"
+          print_success "Pushed $(_count "${pushed_count}" commit) from '${report_branch}' to '${report_upstream}' (${range})."
+        fi
+        ;;
+    esac
+  done <<EOF
+${plan}
+EOF
+
+  if [ "${tag_count}" -gt 0 ]; then
+    if [ "${pushed_branches}" -gt 0 ]; then
+      print_info "Pushed $(_count "${tag_count}" tag) to '${remote}': ${pushed_tags}."
+    else
+      print_success "Pushed $(_count "${tag_count}" tag) to '${remote}': ${pushed_tags}."
+    fi
+  fi
+
+  while IFS=: read -r rejected_ref rejected_summary; do
+    if [ -n "${rejected_ref}" ]; then
+      failures=$((failures + 1))
+      _report_push_failure "tag '${rejected_ref#refs/tags/}'" "'${remote}'" "${rejected_summary}"
+    fi
+  done <<EOF
+${rejected_tags}
+EOF
+
+  # A push can fail without reporting any ref, eg. if the remote cannot be
+  # reached. Each branch that had new commits has been reported as failed.
+  if [ "${push_status}" -ne 0 ] && [ "${failures}" -eq 0 ]; then
+    print_error "Failed to push to remote '${remote}'."
+    print_hint "Check that you can push to remote '${remote}', with 'git remote -v'."
+    return 1
+  fi
+
+  if [ "${failures}" -gt 0 ]; then
+    return 1
+  fi
+  return 0
 }
 
 main "$@"
