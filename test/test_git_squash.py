@@ -191,7 +191,7 @@ class TestGitSquash:
 
     @pytest.mark.parametrize("setting", ["false", "only"])
     def test_merge_ff_setting_is_overridden(self, repo, bin, setting):
-        """Test that the squash works whatever the merge.ff setting."""
+        """Squash diverged branches even when merge.ff is false or only."""
 
         # Arrange.
         self._initial_commit(repo)

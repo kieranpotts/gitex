@@ -23,16 +23,11 @@ class TestGitContrib:
         repo.git.add("file2.txt")
         repo.git.commit("-m", "second commit")
 
-        # Run 'git-contrib' inside the test repository.
         result = repo.run(bin)
 
-        # Verify success exit code.
         assert result.returncode == 0
 
-        # Verify stdout.
-        assert "John Doe" in result.stdout
-        assert "john.doe@example.com" in result.stdout
-        assert "2" in result.stdout  # Commit count
+        assert result.stdout.strip() == "2\tJohn Doe <john.doe@example.com>"
 
     def test_multiple_contributors(self, repo, bin):
         """Test with multiple contributors."""
@@ -83,30 +78,15 @@ class TestGitContrib:
         repo.git.add("file6.txt")
         repo.git.commit("-m", "sixth commit")
 
-        # Run 'git-contrib' inside the test repository.
         result = repo.run(bin)
 
-        # Verify success exit code.
         assert result.returncode == 0
 
-        # Verify all three contributors are listed.
-        assert "John Doe" in result.stdout
-        assert "john.doe@example.com" in result.stdout
-        assert "Jane Smith" in result.stdout
-        assert "jane.smith@example.com" in result.stdout
-        assert "Bob Johnson" in result.stdout
-        assert "bob@example.com" in result.stdout
-
-        # Verify the output is ordered by commit count (descending):
-        # Jane = 3, Bob = 2, John = 1
-        lines = result.stdout.strip().split("\n")
-        assert len(lines) == 3
-        assert "Jane Smith" in lines[0]
-        assert "3" in lines[0]
-        assert "Bob Johnson" in lines[1]
-        assert "2" in lines[1]
-        assert "John Doe" in lines[2]
-        assert "1" in lines[2]
+        assert [line.strip() for line in result.stdout.splitlines()] == [
+            "3\tJane Smith <jane.smith@example.com>",
+            "2\tBob Johnson <bob@example.com>",
+            "1\tJohn Doe <john.doe@example.com>",
+        ]
 
     def test_output_format(self, repo, bin):
         """Test the output format matches git shortlog expectations."""
@@ -120,53 +100,41 @@ class TestGitContrib:
         repo.git.add("test.txt")
         repo.git.commit("-m", "test commit")
 
-        # Run 'git-contrib' inside the test repository.
         result = repo.run(bin)
 
-        # Verify success exit code.
         assert result.returncode == 0
 
-        # Output should be in format: "     N\tName <email>"
-        lines = result.stdout.strip().split("\n")
-        assert len(lines) == 1
-        assert "\t" in lines[0]  # Tab-separated
-        assert "John Doe <john.doe@example.com>" in lines[0]
-        assert "1" in lines[0]  # Commit count
+        assert result.stdout == "     1\tJohn Doe <john.doe@example.com>\n"
 
     def test_with_no_commits(self, repo, bin):
         """Test with a repository that has no commits."""
 
-        # Run 'git-contrib' inside the test repository.
         result = repo.run(bin)
 
-        # 'git shortlog' returns success but empty output for repos with no commits.
         assert result.returncode == 0
-        assert result.stdout.strip() == ""
+        assert result.stdout == ""
 
     def test_rejects_single_argument(self, repo, bin):
         """Test that the command rejects arguments."""
 
-        # Run 'git-contrib --help' inside the test repository.
         result = repo.run(bin, "--help")
 
-        # Verify error exit code.
         assert result.returncode == 1
 
-        # Verify stderr error message.
         assert (
             "git-contrib accepts no arguments other than --no-color." in result.stderr
         )
 
-    def test_rejects_multiple_arguments(self, repo, bin):
-        """Test that the command rejects multiple arguments."""
+    def test_rejects_multiple_arguments(self, repo, bin, monkeypatch):
+        """Report the first unexpected argument and honor a later --no-color."""
 
-        # Run 'git-contrib' inside the test repository with two positioned options.
-        result = repo.run(bin, "arg1", "arg2")
+        monkeypatch.setenv("FORCE_COLOR", "1")
+        result = repo.run(bin, "arg1", "arg2", "--no-color")
 
-        # Verify error exit code.
         assert result.returncode == 1
 
-        # Verify stderr error message.
+        assert "Unexpected argument 'arg1'." in result.stderr
+        assert "\x1b[" not in result.stderr
         assert (
             "git-contrib accepts no arguments other than --no-color." in result.stderr
         )

@@ -7,7 +7,7 @@ class TestGitRecent(HeadLogCases):
     """Check the limited graph reachable from HEAD."""
 
     def test_limit(self, repo, bin):
-        """Include only the newest 25 commits in reverse order."""
+        """Show only the 25 most recent commits, newest first."""
         for number in range(27):
             repo.git.commit("--allow-empty", "-m", f"entry {number}")
 
@@ -20,7 +20,7 @@ class TestGitRecent(HeadLogCases):
         assert "HEAD -> main" in lines[0]
 
     def test_short_history(self, repo, bin):
-        """Include the only commit when fewer than 25 exist."""
+        """Show the first commit in a one-commit history."""
         first = commit_file(repo)
 
         result = repo.run(bin)

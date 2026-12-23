@@ -82,7 +82,7 @@ class TestGitStashed:
 
     @pytest.mark.parametrize("arg", ["--unknown", "stash@{0}", ""])
     def test_unexpected_argument(self, repo, bin, arg):
-        """Reject options and positional arguments before counting."""
+        """Reject unknown options and positional arguments before counting."""
         result = repo.run(
             bin, arg, "--no-color", env={**os.environ, "FORCE_COLOR": "1"}
         )

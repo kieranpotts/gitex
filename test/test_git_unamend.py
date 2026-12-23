@@ -96,7 +96,7 @@ class TestGitUnamend:
         assert commit_msg == "second commit"
 
     def test_unamend_preserves_working_tree_changes(self, repo, bin):
-        """Test that unamend preserves unstaged working tree changes."""
+        """Test that unamend leaves an untracked file in the working tree."""
 
         # Create initial commit.
         repo.write("file1.txt", "Version 1")
@@ -108,7 +108,7 @@ class TestGitUnamend:
         repo.git.add("file2.txt")
         repo.git.commit("--amend", "--no-edit")
 
-        # Make unstaged change.
+        # Create an untracked file.
         repo.write("file3.txt", "Unstaged file")
 
         # Run 'git-unamend' inside the test repository.
@@ -117,7 +117,7 @@ class TestGitUnamend:
         # Verify success exit code.
         assert result.returncode == 0
 
-        # Verify file3.txt still exists and is unstaged.
+        # Verify file3.txt still exists and is untracked.
         assert repo.exists("file3.txt")
         status = repo.git.status("--short")
         assert "?? file3.txt" in status

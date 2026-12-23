@@ -121,7 +121,7 @@ class TestGitOrphan:
         assert not repo.exists("dir")
 
     def test_fresh_declined_changes_nothing(self, repo, bin):
-        """Test that declining the --fresh prompt aborts without changes."""
+        """Verify that answering 'n' keeps the original branch and its files."""
 
         self._initial_commit(repo)
 

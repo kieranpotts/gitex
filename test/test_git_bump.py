@@ -51,6 +51,7 @@ class TestGitBumpScaffold:
 
         assert result.returncode == 1
         assert "error: git-bump is not implemented yet." in result.stderr
+        assert "docs/usage/git-bump.md" in result.stderr
         assert result.stdout == ""
 
 

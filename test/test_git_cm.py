@@ -137,6 +137,21 @@ class TestGitCm:
         assert self._committed_files(repo) == ["A\tfile3.txt"]
         assert repo.exists("debug.log")
 
+    def test_commit_untracked_files_hidden_by_status(self, repo, bin):
+        """Test that hiding untracked files in Git status does not exclude them."""
+
+        # Arrange.
+        self._initial_commit(repo)
+        repo.git.config("status.showUntrackedFiles", "no")
+        repo.write("file3.txt", "New file")
+
+        # Act.
+        result = repo.run(bin, "Add file 3")
+
+        # Assert.
+        assert result.returncode == 0
+        assert self._committed_files(repo) == ["A\tfile3.txt"]
+
     def test_commit_from_subdirectory(self, repo, bin):
         """Test that the changes in the whole working tree are committed from a subdirectory."""
 

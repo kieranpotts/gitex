@@ -38,6 +38,19 @@ class TestGitChanges(LogCases):
         assert "3 files changed, 3 insertions(+), 1 deletion(-)" in result.stdout
         assert repo.git.status("--porcelain") == before
 
+    def test_canceling_edits(self, repo, bin):
+        """Omit a staged edit undone in the working tree."""
+        commit_file(repo, "notes", "original\n")
+        repo.write("notes", "staged\n")
+        repo.git.add("notes")
+        repo.write("notes", "original\n")
+
+        result = repo.run(bin)
+
+        assert result.returncode == 0
+        assert result.stdout == result.stderr == ""
+        assert repo.git.show(":notes") == "staged"
+
     def test_unborn_branch(self, repo, bin):
         """Compare with an empty tree before the first commit."""
         repo.write("new", "one\n")

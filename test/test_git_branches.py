@@ -3,7 +3,6 @@ Test suite for the git-branches command.
 """
 
 import os
-import tempfile
 
 
 class TestGitBranches:
@@ -164,13 +163,13 @@ class TestGitBranches:
         assert lines[0][:2] == "  "
         assert lines[0].endswith("  main")
 
-    def test_worktree_branch_is_marked(self, repo, bin):
+    def test_worktree_branch_is_marked(self, repo, bin, tmp_path):
         """Test that a branch checked out in another worktree is marked with a plus."""
 
         # Arrange.
         self._commit(repo, "file1.txt", "2020-01-01T12:00:00Z")
         self._branch(repo, "feature", "2021-01-01T12:00:00Z")
-        worktree = os.path.join(tempfile.mkdtemp(), "feature")
+        worktree = str(tmp_path / "feature")
         repo.git.worktree("add", worktree, "feature")
 
         # Act.
@@ -240,11 +239,11 @@ class TestGitBranches:
         assert result.returncode == 0
         assert self._names(result) == ["feature", "main"]
 
-    def test_reject_outside_repository(self, repo, bin):
+    def test_reject_outside_repository(self, repo, bin, tmp_path):
         """Test that the command fails outside a Git repository."""
 
         # Arrange.
-        outside = tempfile.mkdtemp()
+        outside = str(tmp_path)
         env = {**os.environ, "GIT_CEILING_DIRECTORIES": os.path.dirname(outside)}
 
         # Act.

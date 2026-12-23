@@ -54,7 +54,7 @@ class TestGitTags:
         assert lines[0].endswith(" ago  v1.0.0")
 
     def test_sorted_by_commit_date(self, repo, bin):
-        """Test that the tags of the most recent commits are listed first."""
+        """Test that tags are sorted by commit date, newest first."""
 
         # Arrange.
         self._commit(repo, "file1.txt", "2020-01-01T12:00:00Z")

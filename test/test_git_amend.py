@@ -97,6 +97,7 @@ class TestGitAmend:
         # Staged change.
         repo.write("file1.txt", "Staged content")
         repo.git.add("file1.txt")
+        repo.write("file1.txt", "Later unstaged edit")
 
         # Unstaged change.
         repo.write("file2.txt", "Unstaged content")
@@ -127,7 +128,8 @@ class TestGitAmend:
 
         # Verify unstaged and untracked changes still exist in working tree.
         status = repo.git.status("--short")
-        assert "M file2.txt" in status or " M file2.txt" in status
+        assert repo.git.diff("--cached") == ""
+        assert repo.git.diff("--name-only").splitlines() == ["file1.txt", "file2.txt"]
         assert "?? file3.txt" in status
 
     def test_amend_with_only_unstaged_and_untracked(self, repo, bin):

@@ -401,6 +401,10 @@ class TestGitDownload:
         )
         assert self._tags(repo) == ["v1.0.0"]
 
+        # The suggested command restores the annotation as well as the tag.
+        repo.git.tag("local", tag_object)
+        assert repo.git.rev_parse("refs/tags/local") == tag_object
+
     def test_keep_tag_on_any_remote(self, repo, bin, tmp_path):
         """Test that a tag on only one of several remotes is kept."""
 

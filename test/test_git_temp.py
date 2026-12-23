@@ -44,12 +44,13 @@ class TestGitTempScaffold:
             assert "Usage: git temp <slug>" in result.stdout
 
     def test_not_implemented(self, repo, bin):
-        """Test that the scaffold refuses to run, until it is implemented."""
+        """Test that the scaffold reports the error and points to the planned behavior."""
 
         result = repo.run(bin, "--no-color", "fix-auth-timeout")
 
         assert result.returncode == 1
         assert "error: git-temp is not implemented yet." in result.stderr
+        assert "docs/usage/git-temp.md" in result.stderr
         assert result.stdout == ""
 
 
@@ -79,7 +80,7 @@ class TestGitTemp:
         """Test a detached HEAD falls back to the pipeline of the `default` worktree."""
 
     def test_current_worktree_may_be_dirty(self):
-        """Test uncommitted changes in the current worktree are left alone."""
+        """Test that uncommitted changes on a non-trunk branch are left alone."""
 
     def test_trunk_fast_forwarded_in_its_worktree(self):
         """Test dev is fast-forwarded from origin in its own worktree."""

@@ -46,12 +46,13 @@ class TestGitIntegrateScaffold:
             assert "Usage: git integrate [<target>]" in result.stdout
 
     def test_not_implemented(self, repo, bin):
-        """Test that the scaffold refuses to run, until it is implemented."""
+        """Report the unimplemented command on stderr and leave stdout empty."""
 
         result = repo.run(bin, "--no-color")
 
         assert result.returncode == 1
         assert "error: git-integrate is not implemented yet." in result.stderr
+        assert "docs/usage/git-integrate.md" in result.stderr
         assert result.stdout == ""
 
 

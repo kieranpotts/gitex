@@ -220,7 +220,7 @@ class TestGitUndo:
         assert "debug.log" not in repo.git.show("--name-only", "HEAD@{1}")
 
     def test_undo_staged_change_reverted_in_working_tree(self, repo, bin):
-        """Test that a staged change is undone, even if the working tree matches the last commit."""
+        """Test that undo clears the staged change when the working copy matches HEAD."""
 
         # Arrange.
         self._initial_commit(repo)

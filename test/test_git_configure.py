@@ -107,16 +107,16 @@ class TestGitConfigure:
         assert "Check your Git editor" in result.stderr
         assert "\033[" not in result.stderr
 
-    @pytest.mark.parametrize("arg", ["--local", "file", ""])
-    def test_unexpected_argument(self, repo, bin, tmp_path, editor_env, arg):
-        """Reject extra arguments before opening or creating any file."""
+    @pytest.mark.parametrize("args", [("--local",), ("file",), ("",), ("", "extra")])
+    def test_unexpected_argument(self, repo, bin, tmp_path, editor_env, args):
+        """Report the first unexpected argument without opening any file."""
         result = repo.run(
-            bin, arg, "--no-color", env={**editor_env, "FORCE_COLOR": "1"}
+            bin, *args, "--no-color", env={**editor_env, "FORCE_COLOR": "1"}
         )
 
         assert result.returncode == 1
         assert result.stdout == ""
-        assert result.stderr.startswith(f"error: Unexpected argument '{arg}'.")
+        assert result.stderr.startswith(f"error: Unexpected argument '{args[0]}'.")
         assert "\033[" not in result.stderr
         assert not (tmp_path / "opened").exists()
         assert not (tmp_path / ".gitconfig").exists()

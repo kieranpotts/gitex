@@ -76,7 +76,7 @@ class TestGitFilelog(HeadLogCases):
         assert "\033[" not in result.stderr
 
     def test_unknown_file(self, repo, bin):
-        """Print nothing for a file without a history."""
+        """Succeed without printing anything when no commits match the path."""
         commit_file(repo)
 
         result = repo.run(bin, "unknown")

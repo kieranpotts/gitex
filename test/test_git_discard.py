@@ -3,7 +3,6 @@ Test suite for the git-discard command.
 """
 
 import os
-import tempfile
 
 import pytest
 
@@ -360,6 +359,7 @@ class TestGitDiscard:
             "error: Every path must match at least one tracked file.\n" in result.stderr
         )
         assert self._status(repo) == ["?? file3.txt"]
+        assert repo.read("file3.txt") == "New content"
 
     def test_reject_unmerged_file(self, repo, bin):
         """Test that a file with merge conflicts is reported before the prompt."""
@@ -403,11 +403,11 @@ class TestGitDiscard:
         repo.remove(".git/index.lock")
         assert repo.read("file1.txt") == "Changed 1"
 
-    def test_reject_outside_repository(self, repo, bin):
+    def test_reject_outside_repository(self, repo, bin, tmp_path):
         """Test that the command fails outside a Git repository."""
 
         # Arrange.
-        outside = tempfile.mkdtemp()
+        outside = str(tmp_path)
         env = {**os.environ, "GIT_CEILING_DIRECTORIES": os.path.dirname(outside)}
 
         # Act.
@@ -417,13 +417,13 @@ class TestGitDiscard:
         assert result.returncode == 1
         assert result.stderr == "error: Not inside a Git repository.\n"
 
-    def test_reject_outside_working_tree(self, repo, bin):
+    def test_reject_outside_working_tree(self, repo, bin, tmp_path):
         """Test that the command fails in a bare repository and in a .git directory."""
 
         # Arrange.
         self._initial_commit(repo)
         repo.write("file1.txt", "Changed 1")
-        bare = tempfile.mkdtemp()
+        bare = str(tmp_path / "bare")
         repo.git.init("--quiet", "--bare", bare)
 
         for cwd in (bare, repo.path(".git")):

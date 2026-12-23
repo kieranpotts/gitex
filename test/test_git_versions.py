@@ -48,7 +48,7 @@ class TestGitVersions:
         assert lines[0].endswith(" ago  v1.0.0")
 
     def test_sorted_numerically(self, repo, bin):
-        """Test that the versions are sorted numerically, highest first."""
+        """Test that version tags appear in numerical order, highest first."""
 
         # Arrange.
         self._commit(repo, "file1.txt")

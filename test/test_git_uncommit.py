@@ -173,7 +173,7 @@ class TestGitUncommit:
         assert status == ""
 
     def test_uncommit_preserves_working_tree(self, repo, bin):
-        """Test that uncommit preserves unstaged working tree changes."""
+        """Test that uncommit preserves an untracked file."""
 
         # Create initial commit.
         repo.write("file1.txt", "Content 1")
@@ -185,7 +185,7 @@ class TestGitUncommit:
         repo.git.add("file2.txt")
         repo.git.commit("-m", "second commit")
 
-        # Make unstaged change.
+        # Create an untracked file.
         repo.write("file3.txt", "Unstaged file")
 
         # Run 'git-uncommit' inside the test repository.
@@ -194,13 +194,13 @@ class TestGitUncommit:
         # Verify success exit code.
         assert result.returncode == 0
 
-        # Verify file3.txt still exists and is unstaged.
+        # Verify file3.txt still exists and is untracked.
         assert repo.exists("file3.txt")
         status = repo.git.status("--short")
         assert "?? file3.txt" in status
 
     def test_uncommit_preserves_staged_and_unstaged(self, repo, bin):
-        """Test that uncommit preserves both staged and unstaged changes."""
+        """Test that uncommit preserves staged changes and untracked files."""
 
         # Create initial commit.
         repo.write("file1.txt", "Content 1")
@@ -216,7 +216,7 @@ class TestGitUncommit:
         repo.write("file3.txt", "Staged content")
         repo.git.add("file3.txt")
 
-        # Make unstaged change.
+        # Create an untracked file.
         repo.write("file4.txt", "Unstaged content")
 
         # Run 'git-uncommit' inside the test repository.
@@ -230,7 +230,7 @@ class TestGitUncommit:
         assert "A  file2.txt" in status
         assert "A  file3.txt" in status
 
-        # Verify file4.txt is unstaged.
+        # Verify file4.txt is untracked.
         assert "?? file4.txt" in status
 
     def test_fails_with_no_commits(self, repo, bin):

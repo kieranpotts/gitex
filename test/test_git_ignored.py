@@ -132,7 +132,7 @@ class TestGitIgnored:
         assert result.stdout == ""
 
     def test_skip_worktree_files_not_listed(self, repo, bin):
-        """Test that files marked "skip worktree" are not listed."""
+        """Test that files marked only "skip worktree" are omitted."""
 
         # Arrange.
         self._commit(repo, "file1.txt")

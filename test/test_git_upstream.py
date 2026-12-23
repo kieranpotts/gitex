@@ -168,7 +168,7 @@ class TestGitUpstream:
         assert result.stderr == ""
 
     def test_linked_worktree(self, repo, bin):
-        """Test that the upstream branch of the current worktree's branch is printed."""
+        """Test that each worktree reports its checked-out branch's upstream."""
 
         # Arrange.
         self._commit(repo, "file1.txt")

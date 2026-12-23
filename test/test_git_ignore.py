@@ -116,7 +116,7 @@ class TestGitIgnore:
         assert self._ignored(repo) == ["a.md", "b.md"]
 
     def test_ignore_already_ignored_file(self, repo, bin):
-        """Test that ignoring a file twice succeeds, and the file stays ignored."""
+        """Test that an already ignored file still counts toward the total."""
 
         # Arrange.
         self._initial_commit(repo)

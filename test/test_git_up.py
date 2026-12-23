@@ -298,7 +298,7 @@ class TestGitUp:
         assert self._remote_tip(remote_dir) == self._tip(repo)
 
     def test_branch_shadowed_by_tag(self, repo, bin):
-        """Test that the branch is pushed, not a tag with the same name."""
+        """Test that Git pushes both the branch and its namesake annotated tag."""
 
         # Arrange.
         remote_dir = self._setup(repo)
@@ -311,6 +311,7 @@ class TestGitUp:
         # Assert.
         assert result.returncode == 0
         assert self._remote_tip(remote_dir) == self._tip(repo)
+        assert self._remote_tags(remote_dir) == ["main"]
 
     def test_prune_deleted_remote_branches(self, repo, bin):
         """Test that remote-tracking branches deleted from the remote are pruned."""

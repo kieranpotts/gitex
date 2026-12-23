@@ -715,7 +715,7 @@ class TestGitPick:
             assert "--no-color  Disable colored output." in result.stdout
 
     def test_help_changes_nothing(self, repo, bin):
-        """Test that --help beats every other argument, and picks nothing."""
+        """Test that --help and -h take precedence over all other arguments."""
 
         # Arrange.
         self._initial_commit(repo)

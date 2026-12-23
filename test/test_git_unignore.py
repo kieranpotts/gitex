@@ -90,7 +90,7 @@ class TestGitUnignore:
         assert self._ignored(repo) == ["file1.txt"]
 
     def test_counts_only_ignored_files(self, repo, bin):
-        """Test that tracked files that are not ignored are not counted."""
+        """Test that the count includes only previously ignored files."""
 
         # Arrange.
         self._initial_commit(repo)

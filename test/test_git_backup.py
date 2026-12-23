@@ -252,6 +252,7 @@ class TestGitBackup:
 
         # Assert.
         assert result.returncode == 0
+        assert repo.git.branch("--show-current") == ""
         assert self._branches(repo) == ["backup/main", "main"]
 
     def test_reject_branch_without_commits(self, repo, bin):

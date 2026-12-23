@@ -44,12 +44,13 @@ class TestGitReleaseScaffold:
             assert "Usage: git release <version>" in result.stdout
 
     def test_not_implemented(self, repo, bin):
-        """Test that the scaffold refuses to run, until it is implemented."""
+        """Report the missing implementation on stderr and exit with status 1."""
 
         result = repo.run(bin, "--no-color", "1.2.0")
 
         assert result.returncode == 1
         assert "error: git-release is not implemented yet." in result.stderr
+        assert "docs/usage/git-release.md" in result.stderr
         assert result.stdout == ""
 
 

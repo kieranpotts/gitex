@@ -3,8 +3,8 @@ Test suite for git-delete command.
 """
 
 import os
-import tempfile
 
+import pytest
 from git import Repo as GitRepo
 
 
@@ -60,12 +60,12 @@ class TestGitDelete:
         assert "Force-delete" not in result.stdout
         assert "feature" not in self._branches(repo)
 
-    def test_delete_branch_merged_into_upstream(self, repo, bin):
+    def test_delete_branch_merged_into_upstream(self, repo, bin, tmp_path):
         """Test that a branch merged into its upstream is deleted, but not the upstream."""
 
         # Arrange.
         self._initial_commit(repo)
-        remote_dir = tempfile.mkdtemp()
+        remote_dir = str(tmp_path / "origin.git")
         GitRepo.init(remote_dir, bare=True)
         repo.git.remote("add", "origin", remote_dir)
         self._unmerged_branch(repo, "feature")
@@ -112,7 +112,8 @@ class TestGitDelete:
         assert "Aborted. Nothing was changed." in result.stdout
         assert "feature" in self._branches(repo)
 
-    def test_unmerged_branch_confirmed(self, repo, bin):
+    @pytest.mark.parametrize("answer", ["y", "Y", "yes", "Yes", "YES"])
+    def test_unmerged_branch_confirmed(self, repo, bin, answer):
         """Test that confirming the force-delete prompt deletes the branch."""
 
         # Arrange.
@@ -121,7 +122,7 @@ class TestGitDelete:
         tip = repo.git.rev_parse("--short", "feature")
 
         # Act.
-        result = repo.run(bin, "feature", input="y\n")
+        result = repo.run(bin, "feature", input=f"{answer}\n")
 
         # Assert.
         assert result.returncode == 0
@@ -193,7 +194,7 @@ class TestGitDelete:
         assert "  1) newer\n  2) older\n" in result.stdout
         assert "Force-delete branch 'older'?" in result.stdout
 
-    def test_list_leaves_out_protected_branches(self, repo, bin):
+    def test_list_leaves_out_protected_branches(self, repo, bin, tmp_path):
         """Test that the list leaves out main, master, and checked-out branches."""
 
         # Arrange.
@@ -201,7 +202,7 @@ class TestGitDelete:
         repo.git.branch("master")
         repo.git.branch("feature")
         repo.git.branch("in-worktree")
-        repo.git.worktree("add", os.path.join(tempfile.mkdtemp(), "wt"), "in-worktree")
+        repo.git.worktree("add", str(tmp_path / "wt"), "in-worktree")
         repo.git.switch("-c", "current")
 
         # Act.
@@ -289,13 +290,13 @@ class TestGitDelete:
         assert "error: Branch 'main' is checked out at " in result.stderr
         assert "main" in self._branches(repo)
 
-    def test_reject_branch_checked_out_in_worktree(self, repo, bin):
+    def test_reject_branch_checked_out_in_worktree(self, repo, bin, tmp_path):
         """Test that a branch checked out in another worktree cannot be deleted."""
 
         # Arrange.
         self._initial_commit(repo)
         repo.git.branch("feature")
-        worktree = os.path.join(tempfile.mkdtemp(), "wt")
+        worktree = str(tmp_path / "wt")
         repo.git.worktree("add", worktree, "feature")
 
         # Act.
@@ -335,11 +336,11 @@ class TestGitDelete:
         assert "error: Branch 'origin/feature' does not exist." in result.stderr
         assert repo.git.rev_parse("--verify", "refs/remotes/origin/feature") != ""
 
-    def test_reject_outside_repository(self, repo, bin):
+    def test_reject_outside_repository(self, repo, bin, tmp_path):
         """Test that the command fails outside a Git repository."""
 
         # Arrange.
-        outside = tempfile.mkdtemp()
+        outside = str(tmp_path)
         env = {**os.environ, "GIT_CEILING_DIRECTORIES": os.path.dirname(outside)}
 
         # Act.

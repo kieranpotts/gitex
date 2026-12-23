@@ -31,7 +31,7 @@ class TestGitGraph(LogCases):
         assert "main change" in result.stdout
 
     def test_no_refs(self, repo, bin):
-        """Show an empty graph when no commits exist."""
+        """Succeed without printing anything in an empty repository."""
         result = repo.run(bin)
 
         assert result.returncode == 0

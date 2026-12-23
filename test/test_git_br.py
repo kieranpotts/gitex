@@ -9,7 +9,7 @@ class TestGitBr:
     """Test cases for git-br command."""
 
     # In the test environment, `git push` operations fail because there is no
-    # remote to push to. Therefore, `git cl` is expected to return an error.
+    # remote to push to. Therefore, `git br` is expected to return an error.
     # We can't therefore test for a successful operation, but we can at least
     # verify that new branches are created and checked out.
 
@@ -22,7 +22,7 @@ class TestGitBr:
         repo.git.commit("-m", "initial commit")
 
         # Run 'git-br' inside the test repository.
-        # Provide branch name as a positioned option.
+        # Provide branch name as a positional argument.
         repo.run(bin, "feature-branch")
 
         # Verify the branch was created.
@@ -80,7 +80,7 @@ class TestGitBr:
         repo.git.commit("-m", "initial commit")
 
         # Run 'git-br' inside the test repository.
-        # Supply mulitple positioned options.
+        # Supply multiple positional arguments.
         result = repo.run(bin, "branch1", "branch2")
 
         # Verify error exit code.
@@ -108,7 +108,8 @@ class TestGitBr:
         assert result.returncode != 0
 
         # Verify git error about existing branch.
-        assert "already exists" in result.stderr or "fatal" in result.stderr
+        assert "already exists" in result.stderr
+        assert repo.git.rev_parse("--abbrev-ref", "HEAD") != "existing-branch"
 
     def test_branch_from_specific_commit(self, repo, bin):
         """Test that new branch is created from current HEAD position."""

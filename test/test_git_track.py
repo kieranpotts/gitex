@@ -27,7 +27,7 @@ class TestGitTrack:
     # Tracking a path.
 
     def test_track_new_file(self, repo, bin):
-        """Test that a new file is staged, and other changes are not."""
+        """Test that only the specified new file is staged."""
 
         # Arrange.
         self._initial_commit(repo)

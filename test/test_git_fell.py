@@ -293,7 +293,7 @@ class TestGitFell:
         assert self._branches(repo) == ["develop", "main", "master", "trunk"]
 
     def test_local_copy_of_remote_target_is_kept(self, repo, bin):
-        """Test that the local branch named like a remote-tracking target is kept."""
+        """Test that targeting origin/develop protects the local develop branch."""
 
         # Arrange.
         self._initial_commit(repo)
@@ -310,6 +310,7 @@ class TestGitFell:
         assert result.returncode == 0
         assert "success: Deleted branch 'feature'" in result.stdout
         assert self._branches(repo) == ["develop", "main"]
+        assert repo.git.rev_parse("develop") == repo.git.rev_parse("origin/develop")
 
     def test_checked_out_branches_are_kept(self, repo, bin):
         """Test that branches checked out in any worktree are not deleted."""

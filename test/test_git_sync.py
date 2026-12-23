@@ -336,7 +336,7 @@ class TestGitSync:
         assert self._remote_tags(remote_dir) == ["v1.0.0"]
 
     def test_push_tags_only(self, repo, bin):
-        """Test that a new tag is pushed even if the branch is in sync."""
+        """Test that a new annotated tag is pushed even if the branch is in sync."""
 
         # Arrange.
         remote_dir = self._setup(repo)

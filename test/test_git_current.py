@@ -3,7 +3,6 @@ Test suite for the git-current command.
 """
 
 import os
-import tempfile
 
 
 class TestGitCurrent:
@@ -61,6 +60,7 @@ class TestGitCurrent:
         # Assert.
         assert result.returncode == 0
         assert result.stdout == "v1\n"
+        assert result.stderr == ""
 
     def test_unborn_branch(self, repo, bin):
         """Test that the branch is printed in a repository with no commits."""
@@ -87,13 +87,13 @@ class TestGitCurrent:
         assert result.returncode == 0
         assert result.stdout == "fresh\n"
 
-    def test_linked_worktree(self, repo, bin):
+    def test_linked_worktree(self, repo, bin, tmp_path):
         """Test that the branch checked out in the current worktree is printed."""
 
         # Arrange.
         self._commit(repo, "file1.txt")
         repo.git.branch("feature")
-        worktree = os.path.join(tempfile.mkdtemp(), "feature")
+        worktree = str(tmp_path / "feature")
         repo.git.worktree("add", worktree, "feature")
 
         # Act.
@@ -140,11 +140,11 @@ class TestGitCurrent:
             "Run 'git status' to see what is checked out instead.\n"
         )
 
-    def test_reject_outside_repository(self, repo, bin):
+    def test_reject_outside_repository(self, repo, bin, tmp_path):
         """Test that the command fails outside a Git repository."""
 
         # Arrange.
-        outside = tempfile.mkdtemp()
+        outside = str(tmp_path)
         env = {**os.environ, "GIT_CEILING_DIRECTORIES": os.path.dirname(outside)}
 
         # Act.

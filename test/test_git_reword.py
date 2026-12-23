@@ -321,6 +321,7 @@ class TestGitReword:
         self._commit(repo, "file2.txt", "second commit")
         repo.git.merge("--no-ff", "-m", "merge feature", "feature")
         feature = repo.git.rev_parse("feature")
+        first_parent = repo.git.rev_parse("HEAD^1")
 
         # Act.
         result = repo.run(bin, "HEAD~1", "--message", "Add file 2")
@@ -328,6 +329,7 @@ class TestGitReword:
         # Assert.
         assert result.returncode == 0
         assert self._message(repo) == "merge feature"
+        assert repo.git.rev_parse("HEAD^1") != first_parent
         assert self._message(repo, "HEAD^1") == "Add file 2"
         assert repo.git.rev_parse("HEAD^2") == feature
         assert repo.git.rev_parse("feature") == feature

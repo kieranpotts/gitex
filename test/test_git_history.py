@@ -27,7 +27,7 @@ class TestGitHistory(HeadLogCases):
         assert "tag: v1" in lines[-1]
 
     def test_detached_head(self, repo, bin):
-        """Do not include commits outside the checked-out history."""
+        """Exclude later commits when HEAD is detached at an earlier commit."""
         commit_file(repo)
         repo.git.commit("--allow-empty", "-m", "later")
         repo.git.checkout("--detach", "HEAD^")

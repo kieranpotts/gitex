@@ -24,7 +24,7 @@ class TestGitWhoami:
         assert "email: john.doe@example.com" in result.stdout
 
     def test_with_neither_name_nor_email_set(self, repo, bin):
-        """Test when neither user.name nor user.email are configured."""
+        """Test that both fields show "[not set]" when both values are empty."""
 
         # Git config: user name and email both empty.
         repo.git.config("--local", "user.name", "")

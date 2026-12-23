@@ -114,7 +114,7 @@ class TestGitStaged:
         assert result.stdout == ""
 
     def test_partly_staged_change(self, repo, bin):
-        """Test that only the staged part of a partly staged change is counted."""
+        """Check that the line counts exclude edits made after staging the file."""
 
         # Arrange.
         self._commit(repo, "file1.txt", "One\nTwo\n")

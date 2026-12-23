@@ -234,7 +234,7 @@ class TestGitPushAll:
         assert sorted(self._remote_tags(remote_dir)) == ["v1.0.0", "v1.1.0"]
 
     def test_push_tags_only(self, repo, bin):
-        """Test that a new tag is pushed even if its branch is up to date."""
+        """Test that an up-to-date branch still pushes a new annotated tag."""
 
         # Arrange.
         remote_dir = self._setup(repo)

@@ -106,7 +106,7 @@ class TestGitTracking:
         assert self._columns(result) == ["feature  origin/feature [gone]", "main"]
 
     def test_branches_without_upstream(self, repo, bin):
-        """Test that a branch that tracks nothing is listed without an upstream."""
+        """Test that branches without upstreams appear without trailing spaces."""
 
         # Arrange.
         self._commit(repo, "file1.txt", "2020-01-01T12:00:00Z")

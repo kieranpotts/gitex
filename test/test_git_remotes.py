@@ -245,7 +245,7 @@ class TestGitRemotes:
         ],
     )
     def test_credentials_are_hidden(self, repo, bin, url, shown):
-        """Test that a password or an HTTP token in a URL is hidden, and nothing else."""
+        """Hide passwords and standalone HTTP(S) usernames while preserving the path."""
 
         # Arrange.
         repo.git.remote("add", "origin", url)

@@ -98,7 +98,7 @@ class TestGitUntrack:
         assert repo.read("file1.txt") == "Changed"
 
     def test_untrack_newly_staged_file(self, repo, bin):
-        """Test that a newly staged file returns to being an untracked file."""
+        """Test that untracking a newly staged file leaves no staged deletion."""
 
         # Arrange.
         self._initial_commit(repo)

@@ -376,7 +376,7 @@ class TestGitResume:
         assert self._status(repo) == []
 
     def test_resume_on_detached_head(self, repo, bin):
-        """Test that a WIP commit with a parent is resumed on a detached HEAD."""
+        """Move detached HEAD to the WIP commit's parent without moving main."""
 
         # Arrange.
         self._initial_commit(repo)

@@ -172,8 +172,10 @@ class TestGitDefault:
         # Assert.
         assert stale.returncode == 0
         assert stale.stdout == "main\n"
+        assert stale.stderr == ""
         assert updated.returncode == 0
         assert updated.stdout == "develop\n"
+        assert updated.stderr == ""
 
     def test_local_branch_named_like_remote_branch(self, repo, bin):
         """Test that the name is printed in full, even if a local branch makes it ambiguous."""
@@ -233,7 +235,6 @@ class TestGitDefault:
         # Arrange.
         self._commit(repo, "file1.txt")
         self._add_origin(repo)
-        repo.git.fetch("--quiet", "origin")
 
         # Act.
         result = repo.run(bin)
@@ -269,7 +270,6 @@ class TestGitDefault:
         # Arrange.
         self._commit(repo, "file1.txt")
         self._add_origin(repo)
-        repo.git.fetch("--quiet", "origin")
         repo.git.update_ref("--no-deref", "refs/remotes/origin/HEAD", "HEAD")
 
         # Act.

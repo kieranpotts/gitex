@@ -43,12 +43,13 @@ class TestGitEpicScaffold:
             assert "Usage: git epic <slug>" in result.stdout
 
     def test_not_implemented(self, repo, bin):
-        """Test that the scaffold refuses to run, until it is implemented."""
+        """Test that the scaffold reports the error and points to the planned behavior."""
 
         result = repo.run(bin, "--no-color", "billing-v2-rewrite")
 
         assert result.returncode == 1
         assert "error: git-epic is not implemented yet." in result.stderr
+        assert "docs/usage/git-epic.md" in result.stderr
         assert result.stdout == ""
 
 

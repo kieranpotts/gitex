@@ -11,7 +11,7 @@ class TestGitEx:
     def test_no_arguments_shows_help(self, repo, bin):
         """Test that running `gitex` with no arguments shows help."""
 
-        # Execute the script-under-test witthout options.
+        # Run `gitex` without arguments.
         result = repo.run(bin)
 
         # Verify success exit code.

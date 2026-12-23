@@ -1,10 +1,10 @@
 """
-Test suite for git-sw command.
+Test suite for the git-sw command.
 """
 
 
 class TestGitSw:
-    """Test cases for git-sw command."""
+    """Test cases for the git-sw command."""
 
     def test_switch_existing_branch(self, repo, bin):
         """Test switching to an existing branch."""
@@ -14,7 +14,7 @@ class TestGitSw:
         repo.git.add("file1.txt")
         repo.git.commit("-m", "initial commit")
 
-        # Create a new branch and switch back to main.
+        # Create a branch without leaving main.
         repo.git.branch("feature-branch")
         current_branch = repo.git.rev_parse("--abbrev-ref", "HEAD").strip()
         assert current_branch == "main"
@@ -50,7 +50,7 @@ class TestGitSw:
         assert current_branch == "new-feature"
 
     def test_switch_to_previous_branch(self, repo, bin):
-        """Test switching to the previous branch with Dash."""
+        """Test switching to the previous branch with '-'."""
 
         # Create initial commit.
         repo.write("file1.txt", "Initial content")
@@ -66,7 +66,7 @@ class TestGitSw:
         assert current_branch == "feature-branch"
 
         # Run 'git-sw' inside the test repository.
-        # Switch back to the previous branch using the Dash syntax.
+        # Switch back to the previous branch using "-".
         result = repo.run(bin, "-")
 
         # Verify success exit code.
@@ -102,6 +102,7 @@ class TestGitSw:
         # Verify we're in detached HEAD state at the correct commit.
         current_commit = repo.git.rev_parse("HEAD").strip()
         assert current_commit == commit_hash
+        assert repo.git.rev_parse("--abbrev-ref", "HEAD").strip() == "HEAD"
 
     def test_switch_with_discard_changes_option(self, repo, bin):
         """Test switching with --discard-changes option."""

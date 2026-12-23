@@ -310,7 +310,7 @@ class TestGitFf:
         assert self._tip(repo) == tip
 
     def test_current_branch_ahead(self, repo, bin):
-        """Test that nothing happens if the target is behind the current branch."""
+        """Test that a branch ahead of the target stays put on success."""
 
         # Arrange.
         self._initial_commit(repo)

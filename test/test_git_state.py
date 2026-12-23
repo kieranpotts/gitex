@@ -171,7 +171,7 @@ class TestGitState:
         assert result.stdout == "## main\n"
 
     def test_run_from_subdirectory(self, repo, bin):
-        """Test that the whole working tree is shown from a subdirectory."""
+        """Check that paths inside and outside the subdirectory are relative to it."""
 
         # Arrange.
         self._commit(repo, "file1.txt")

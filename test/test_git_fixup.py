@@ -629,7 +629,7 @@ class TestGitFixup:
         assert self._status(repo) == ["D  file2.txt"]
 
     def test_reject_failed_commit(self, repo, bin):
-        """Test that Git's failure to make the commit is reported, and the history kept."""
+        """Test that a rejected commit leaves changes staged and HEAD unchanged."""
 
         # Arrange.
         self._three_commits(repo)

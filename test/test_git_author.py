@@ -25,7 +25,7 @@ class TestGitAuthor:
         # Get commit hash before amend.
         commit_before_amend = repo.git.rev_parse("HEAD")
 
-        # Run 'git-author' inside the test repository. Use commands-line flags
+        # Run 'git-author' inside the test repository. Use command-line flags
         # to change the author of the last commit.
         result = repo.run(bin, "--name", "Jane Smith", "--email", "jane@example.com")
 
@@ -46,7 +46,7 @@ class TestGitAuthor:
         assert author == "Jane Smith <jane@example.com>"
 
     def test_with_only_name_flag_prompts_for_email(self, repo, bin):
-        """Test that providing only --name, prompts for email."""
+        """Test that providing only --name prompts for email."""
 
         # Default contributor name.
         repo.git.config("--local", "user.name", "John Doe")
@@ -69,7 +69,7 @@ class TestGitAuthor:
         assert author == "Jane Smith <jane@example.com>"
 
     def test_with_only_email_flag_prompts_for_name(self, repo, bin):
-        """Test that providing only --email, prompts for name."""
+        """Test that providing only --email prompts for name."""
 
         # Default contributor name.
         repo.git.config("--local", "user.name", "John Doe")
@@ -191,6 +191,7 @@ class TestGitAuthor:
 
         # The commit hash should have changed.
         assert first_commit_after != first_commit_before
+        assert first_commit_after in result.stdout
 
         # Verify the author was changed on the first commit.
         author = repo.git.log("HEAD~2", "-1", "--pretty=format:%an <%ae>").strip()

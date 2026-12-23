@@ -108,7 +108,7 @@ class TestGitRebaseAll:
         assert self._current(repo) == "main"
 
     def test_rebase_several_branches_in_name_order(self, repo, bin):
-        """Test that branches are rebased and reported in the order of names."""
+        """Test that branches are rebased and reported in name order."""
 
         # Arrange.
         self._commit(repo, "file1.txt")

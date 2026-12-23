@@ -604,6 +604,7 @@ class TestGitDown:
         assert self._tip(repo) == teammate.git.rev_parse("HEAD")
         assert repo.read("file1.txt") == "Teammate's change"
         assert repo.read("file2.txt") == "Working change, unstaged"
+        assert repo.git.show(":file1.txt") == "Teammate's change"
         assert self._stash_count(repo) == 1
         assert repo.git.show("stash@{0}^2:file1.txt") == "Staged change"
 

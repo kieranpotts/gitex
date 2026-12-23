@@ -264,7 +264,7 @@ class TestGitWip:
         assert repo.git.show("HEAD:file1.txt") == "Second change"
 
     def test_amend_wip_commit_to_empty(self, repo, bin):
-        """Test that a WIP commit whose changes have been reverted can still be amended."""
+        """Amend the WIP commit to an empty commit after reverting its only change."""
 
         # Arrange.
         self._initial_commit(repo)

@@ -97,7 +97,7 @@ class TestGitUnstage:
         assert repo.read("new.txt") == "New"
 
     def test_unstage_partly_staged_file(self, repo, bin):
-        """Test that both the staged and the unstaged parts of a change are kept."""
+        """Test that unstaging keeps the edits made after staging the file."""
 
         # Arrange.
         self._initial_commit(repo)

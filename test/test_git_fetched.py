@@ -5,7 +5,7 @@ from log_cases import LogCases, commit_file
 
 
 class TestGitFetched(LogCases):
-    """Check incoming commits from every tip recorded by the latest fetch."""
+    """Check incoming commits from every tip in FETCH_HEAD."""
 
     def prepare_output(self, repo):
         """Fetch two related branches into a repository without a local commit."""

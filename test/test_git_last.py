@@ -7,7 +7,7 @@ class TestGitLast(HeadLogCases):
     """Check the latest commit and its statistics."""
 
     def test_last_commit(self, repo, bin):
-        """Show only HEAD, including its message body and committed changes."""
+        """Show the full message and file statistics for HEAD. Exclude staged changes."""
         commit_file(repo)
         commit_file(repo, "latest", subject="second entry\n\nMore details.")
         repo.write("notes", "unfinished")
