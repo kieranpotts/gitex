@@ -4,6 +4,22 @@ set -eu
 #
 # git-remotes - List the URLs of all remotes.
 #
+# This is an alternative to `git remote -v`. Each remote is listed on one line,
+# with its name and its URL, in alphabetical order of name. The URLs line up
+# with each other. A remote that is pushed to a different URL than it is
+# fetched from, or to more than one URL, is listed on one line for its fetch
+# URL, marked `(fetch)`, and one line for each push URL, marked `(push)`.
+#
+# The URLs are shown as Git uses them, after any `url.<base>.insteadOf`
+# rewriting. Credentials that are embedded in a URL are hidden, so that the
+# list is safe to share. A password is replaced with `***`, eg.
+# `https://user:***@example.com/repo.git`, and so is the user name of an
+# HTTP or HTTPS URL that has no password, which is often an access token, eg.
+# `https://***@example.com/repo.git`. Use `git remote get-url <name>` to get a
+# URL in full.
+#
+# The remotes are not contacted. The output is never colored.
+#
 # Usage:
 #   $ git remotes [--no-color]
 #
@@ -38,9 +54,114 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git remote -v
+  # Git lists each remote's fetch URL and push URLs, one per line, as
+  # `<name><tab><url> (fetch)` or `<name><tab><url> (push)`, sorted by name. A
+  # remote with no URL is listed as `<name><tab>` alone. Git prints its own
+  # error first if it cannot read the remotes, eg. from a broken setting.
+  if ! listing="$(git remote -v)"; then
+    print_error "Failed to list the remotes."
+    print_hint "Check the remote settings in your Git configuration, eg. with 'git config --list --show-origin'."
+    return 1
+  fi
+
+  # There is nothing to list in a repository with no remotes.
+  if [ -z "${listing}" ]; then
+    return 0
+  fi
+
+  # Group the URLs by remote, hide any credentials, and line up the URLs. The
+  # width of the names is counted in bytes, which is never less than the width
+  # on screen, so that the URLs line up whatever the characters and the shell.
+  printf '%s\n' "${listing}" | LC_ALL=C awk '
+    # Hide the credentials in a URL with a scheme, eg. `https://`. The user
+    # information ends at the last "@" before the first "/" after the scheme.
+    # A password is hidden, and so is the user name of an HTTP or HTTPS URL
+    # with no password. Other URLs, such as `git@host:path`, are unchanged.
+    function redact(url,    scheme, rest, slash, authority, path, at, i, user_info) {
+      if (!match(url, /^[A-Za-z][A-Za-z0-9+.-]*:\/\//)) {
+        return url
+      }
+      scheme = substr(url, 1, RLENGTH)
+      rest = substr(url, RLENGTH + 1)
+      slash = index(rest, "/")
+      if (slash > 0) {
+        authority = substr(rest, 1, slash - 1)
+        path = substr(rest, slash)
+      } else {
+        authority = rest
+        path = ""
+      }
+      at = 0
+      for (i = length(authority); i > 0; i--) {
+        if (substr(authority, i, 1) == "@") {
+          at = i
+          break
+        }
+      }
+      if (at == 0) {
+        return url
+      }
+      user_info = substr(authority, 1, at - 1)
+      i = index(user_info, ":")
+      if (i > 0) {
+        user_info = substr(user_info, 1, i - 1) ":***"
+      } else if (tolower(scheme) ~ /^https?:\/\/$/) {
+        user_info = "***"
+      }
+      return scheme user_info substr(authority, at) path
+    }
+
+    {
+      tab = index($0, "\t")
+      name = substr($0, 1, tab - 1)
+      url = substr($0, tab + 1)
+      if (!(name in seen)) {
+        seen[name] = 1
+        names[++name_count] = name
+        push_count[name] = 0
+        if (length(name) > name_width) {
+          name_width = length(name)
+        }
+      }
+      if (url ~ / \(fetch\)$/) {
+        fetch_url[name] = substr(url, 1, length(url) - 8)
+      } else if (url ~ / \(push\)$/) {
+        push_url[name, ++push_count[name]] = substr(url, 1, length(url) - 7)
+      }
+    }
+
+    # A remote that is fetched from and pushed to the same single URL is listed
+    # on one line. A remote with no URL at all is listed by name alone. The
+    # URLs are compared before their credentials are hidden, so that URLs that
+    # differ only in their credentials are listed apart.
+    END {
+      format = "%-" name_width "s  %s"
+      for (n = 1; n <= name_count; n++) {
+        name = names[n]
+        has_fetch = (name in fetch_url)
+        if (!has_fetch && push_count[name] == 0) {
+          print name
+        } else if (has_fetch && push_count[name] == 1 && push_url[name, 1] == fetch_url[name]) {
+          printf format "\n", name, redact(fetch_url[name])
+        } else {
+          if (has_fetch) {
+            printf format " (fetch)\n", name, redact(fetch_url[name])
+          }
+          for (p = 1; p <= push_count[name]; p++) {
+            printf format " (push)\n", name, redact(push_url[name, p])
+          }
+        }
+      }
+    }
+  '
+
+  return 0
 }
 
 main "$@"

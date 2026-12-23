@@ -93,7 +93,7 @@ each command.
 - [x] `git push-all`
 - [x] `git rebase-all`
 - [ ] `git upstream`
-- [ ] `git remotes`
+- [x] `git remotes`
 - [x] `git download`
 
 ## Stashing
