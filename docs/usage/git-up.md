@@ -1,9 +1,8 @@
 # `git up`
 
-Push the new commits of the current branch up to its upstream branch, together
-with any annotated tags that point to them. If the branch does not track an
-upstream branch yet, it is pushed to a new branch of the same name, and set to
-track it.
+Push the current branch's new commits to its upstream branch. If the branch
+has no upstream, push to the branch of the same name on the default remote
+and set up tracking.
 
 The remote is fetched first, with `--prune`, so that the command knows the
 state of the upstream branch, and remote-tracking branches whose branches have
@@ -13,8 +12,9 @@ only behind its upstream branch, there is nothing to push, and you are told so.
 If the two branches have diverged, the command fails. Pull the new commits
 first, with [`git down`](./git-down.md) or `git pull --rebase`, then try again.
 
-Annotated tags that point to the pushed commits, and that are missing from the
-remote, are pushed too, with `--follow-tags`. Lightweight tags are not pushed.
+With `--follow-tags`, Git also pushes missing annotated tags that point to
+commits in the branch's history, even commits already on the remote.
+Lightweight tags are not pushed.
 A new tag is pushed even if the branch itself has no new commits. Uncommitted
 changes are left alone, and are not pushed.
 

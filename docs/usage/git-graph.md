@@ -2,8 +2,8 @@
 
 Show a compact graph of the commits reachable from all refs and `HEAD`.
 
-The graph includes local branches, remote-tracking branches, tags, and any
-other refs, even when their commits have yet to be merged into the current
+The graph includes local branches, remote-tracking branches, tags, and other
+refs. You can see commits even if they haven't been merged into the current
 branch. Each entry shows an abbreviated hash, any ref names, and the commit
 subject. Git uses its usual pager settings.
 

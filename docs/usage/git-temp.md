@@ -1,5 +1,10 @@
 # `git temp`
 
+> [!NOTE]
+> This page describes planned behavior. `git temp --help` and `-h` show
+> usage instructions. Without a help flag, the command reports an error
+> and exits with status `1`.
+
 Start a short-lived temp branch, cut from the tip of the delivery pipeline's development trunk, and checked out in a new worktree of its own.
 
 A temp branch carries one small piece of work, owned by one person, eg. a bug fix or a single feature slice. It is named `[<pipeline>/]temp/[<id>-]<slug>`, eg. `latest/temp/42-fix-auth-timeout`, and it is integrated back into the development trunk by [`git integrate`](./git-integrate.md), with a rebase then a fast-forward. For long-lived work shared by several people, use [`git epic`](./git-epic.md) instead.
@@ -12,7 +17,7 @@ The command works like this:
 
 3. It creates the branch at the tip of the development trunk, checked out in a new worktree beside the others, named after the branch with each `/` replaced by `-`, eg. `<project>/latest-temp-42-fix-auth-timeout`.
 
-The current worktree is never touched, so it may be dirty. No worktree is switched to another branch, and nothing is committed or pushed.
+The current worktree may be dirty unless it has the development trunk checked out. No worktree is switched to another branch, and nothing is committed or pushed.
 
 ## Usage
 
@@ -48,7 +53,7 @@ Unless `--pipeline` is given, the pipeline is read from the branch checked out i
 
 The command fetches from the `origin` remote, or from the remote named by [`GITEX_DEFAULT_REMOTE_NAME`](../configuration.md#gitex_default_remote_name). If the repository has no such remote, the command warns, skips the fetch, and works from local refs.
 
-The command stops, and changes nothing, in any of these cases:
+The command stops before creating the temp branch in any of these cases:
 
 - The repository is not laid out as described above.
 - The slug or the identifier is invalid, or the full branch name is not a valid Git ref.

@@ -3,7 +3,7 @@
 Shortcut for `git cherry-pick`. Pick one or more commits onto the current
 branch. Parameters are forwarded.
 
-Every parameter except `--no-color` and `--help` is forwarded to
+Every argument except `--no-color`, `--help`, and `-h` is forwarded to
 `git cherry-pick`, so you can use its options, such as `-x`, `-n`, and
 `-m <parent-number>`, and ranges of commits, such as `main..feature/login`.
 Git's own output is shown, followed by a summary of what was picked. A detached

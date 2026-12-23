@@ -1,6 +1,6 @@
 # `gitex`
 
-Get help with using GitEx.
+Show GitEx usage instructions, the installed version, or a list of commands.
 
 This is the main help command for GitEx. It provides quick access to version information, lists currently implemented GitEx commands with descriptions, and shows usage instructions.
 
@@ -34,7 +34,7 @@ Display version information:
 
 ```
 $ gitex --version
-GitEx version [major].[minor].[patch]
+GitEx v[major].[minor].[patch]
 ```
 
 List currently implemented GitEx commands:
@@ -57,15 +57,15 @@ Show help:
 
 ```
 $ gitex --help
-Usage: gitex [options]
+Usage: gitex [--version|-v] [--commands|-c] [--help|-h] [--no-color]
 
-Get help with GitEx.
+Get help with using GitEx.
 
 Options:
-  --version, -v   Show installed GitEx version number
-  --commands, -c  List available GitEx aliases
-  --help, -h      Show usage instructions
-  --no-color      Disable colored output
+  --version, -v   Show installed GitEx version number.
+  --commands, -c  List available GitEx aliases.
+  --help, -h      Show usage instructions.
+  --no-color      Disable colored output.
 
 Examples:
   $ git gitex --version

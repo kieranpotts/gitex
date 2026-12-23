@@ -1,6 +1,6 @@
 # `git versions`
 
-List the version tags, sorted numerically.
+List version tags in numerical order, highest first.
 
 A version tag is a tag whose name starts with the lowercase letter "v",
 followed by a digit, eg. `v1.2.0` or `v2.0.0-rc.1`. These are the release tags

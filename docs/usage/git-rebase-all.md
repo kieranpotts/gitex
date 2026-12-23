@@ -4,7 +4,7 @@ Rebase all local branches onto the trunk branch. The trunk branch is the
 default branch, unless you name another base branch.
 
 Every local branch other than the base branch is rebased onto the base branch,
-one at a time, in the order of their names, as with
+one at a time, in branch name order, as with
 `git rebase <base> <branch>`. A branch that already contains the base branch is
 left as it is. A branch with no commits of its own is simply fast-forwarded.
 Commits whose changes are already in the base branch are left out, as
@@ -55,7 +55,7 @@ contacted. To update a stale `origin/HEAD`, run
 A branch that is checked out in another worktree is skipped, and is not
 changed. Rebasing it would leave that worktree out of step with its branch.
 
-Each branch is reported on its own line, in the order of their names: rebased,
+Each branch is reported on its own line in branch name order: rebased,
 fast-forwarded, already up to date, skipped with the reason, or failed. A
 branch that fails does not stop the other branches from being rebased. The
 command exits with status 1 if any branch fails.

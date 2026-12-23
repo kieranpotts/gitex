@@ -1,6 +1,6 @@
 # `git track`
 
-Start tracking new files, by staging them in the index. This is an alias for
+Stage new, modified, and deleted files. This is an alias for
 `git add` and the opposite of the [`git untrack`](./git-untrack.md) alias.
 
 If a path is given, then the changes to the files at that path are staged:

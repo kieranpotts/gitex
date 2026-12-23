@@ -1,6 +1,6 @@
 # `git staged`
 
-List the files with changes staged for committing.
+Summarize staged changes by file.
 
 Each file whose copy in the staging index differs from its copy in the last
 commit is listed on its own line, with a count of the lines changed and a graph

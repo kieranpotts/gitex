@@ -4,7 +4,7 @@ Amend the last commit with new changes. This is a convenient shortcut when you'v
 
 This command is a shortcut for `git commit --amend`, but with slightly differing behavior:
 
-- If you have **staged changes**, only those changes are added to the last commit.
+- If you have **staged changes**, only those changes are added to the last commit. Any unstaged edits to the same files stay in your working tree.
 
 - If you have **no staged changes** but you have working changes (unstaged or untracked files), all working changes (including untracked files) are staged and added to the last commit.
 
@@ -39,8 +39,10 @@ $ git commit -m "add user authentication"
 $ touch config/auth.json
 $ git amend
 [main 5d6e7f8] add user authentication
- 3 files changed, 52 insertions(+)
+ 3 files changed, 45 insertions(+)
 ```
+
+## See also
 
 - [`git reword`](./git-reword.md): Amend the message of the last commit.
 - [`git unamend`](./git-unamend.md): Undo the last `git amend` operation.

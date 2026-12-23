@@ -1,6 +1,6 @@
 # `git unamend`
 
-Undo the prior `git amend` or `git commit --amend` operation.
+Undo the last amend and keep its changes staged.
 
 This command reverts the repository to the state before the last amend operation. Changes that were added to the commit by the amend operation are returned to the staging index, ready to be committed again – after further modification, if required.
 
@@ -30,20 +30,21 @@ $ git commit -m "add authentication"
 [main 1a2b3c4] add authentication
  2 files changed, 30 insertions(+)
 
+$ mkdir -p config
 $ touch config/auth.json
+$ git add config/auth.json
 $ git amend
 [main 5d6e7f8] add authentication
- 3 files changed, 45 insertions(+)
+ 3 files changed, 30 insertions(+)
+ create mode 100644 config/auth.json
 
 $ git unamend
-Unstaged changes after reset:
-M       config/auth.json
 
 $ git log --oneline -1
 1a2b3c4 add authentication
 
 $ git status --short
-M  config/auth.json
+A  config/auth.json
 ```
 
 The changes from the amend operation are now back in the staging area, and the commit has been restored to its pre-amend state.

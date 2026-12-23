@@ -1,8 +1,7 @@
 # `git co`
 
-Shortcut for `git checkout`. All parameters are forwarded to the underlying `git checkout` command.
-
-This is a convenience alias for one of Git's most frequently used commands. It saves typing while providing full access to all `git checkout` functionality.
+Use `git co` to switch branches or restore files. It passes all arguments
+unchanged to [`git checkout`](https://git-scm.com/docs/git-checkout).
 
 ## Usage
 
@@ -12,43 +11,48 @@ $ git co [...]
 
 ## Examples
 
-Switch to an existing branch:
+Switch to an existing branch.
 
 ```
 $ git co feature-branch
 ```
 
-Create a new branch and switch to it:
+Create a new branch and switch to it.
 
 ```
 $ git co -b new-feature
 ```
 
-Force-create a branch (overwrites if it exists):
+Create `hotfix` or reset it to the current commit, then switch to it.
 
 ```
 $ git co -B hotfix
 ```
 
-Switch to the previous branch:
+Switch to the previous branch.
 
 ```
 $ git co -
 ```
 
-Checkout a specific commit (detached HEAD):
+Check out a specific commit with a detached `HEAD`.
 
 ```
 $ git co a1b2c3d
 ```
 
-Create a branch from a specific commit:
+Create a branch from a specific commit.
 
 ```
 $ git co -b feature-x a1b2c3d
 ```
 
-See [git-checkout](https://git-scm.com/docs/git-checkout) for further documentation.
+Restore a file from the current commit, discarding both staged and unstaged
+changes to that file. Use `--` to separate paths from branch names.
+
+```
+$ git co HEAD -- "release notes.txt"
+```
 
 ## See also
 

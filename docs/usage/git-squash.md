@@ -12,10 +12,10 @@ commit, not a merge commit, so the history of the current branch stays linear.
 Neither branch's existing history is rewritten, and the squashed branch is left
 as it was.
 
-The squash works whatever your `merge.ff` setting. A plain
-`git merge --squash` fails if `merge.ff` is `false`, because Git cannot both
-squash and force a merge commit. It also fails if `merge.ff` is `only` and the
-branches have diverged.
+`git squash` runs `git merge --squash --ff` to override your `merge.ff` setting
+for this operation. Without `--ff`, Git would reject the squash whenever
+`merge.ff` is `false`, or when `merge.ff` is `only` and the branches have
+diverged.
 
 Your working tree must have no staged or working changes to tracked files, so
 that the squashed changes are not mixed in with other work. Untracked files are

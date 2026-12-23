@@ -8,9 +8,10 @@ changes are not added to the commit. The staging index and the working tree
 are left exactly as they are, so you can reword a commit even when you have
 changes in progress.
 
-The reworded commit, and every later commit in the checked-out history, is
-recreated with the same content, parents, and author. Merge commits stay merge
-commits. Because only messages change, the commits are recreated directly from
+Git recreates the reworded commit and its descendants in the checked-out
+history. Each commit keeps its content and author. Merge commits retain
+parent order and point to the new hashes of any rewritten parents.
+Because only messages change, the commits are recreated directly from
 their original content, without checking anything out, so there can be no
 conflicts. Git's commit hooks are not run. Other branches that contain the
 original commits are not changed.

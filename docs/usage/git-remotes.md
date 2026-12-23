@@ -24,10 +24,8 @@ nothing is listed.
 
 ## Hidden credentials
 
-A URL can include a password or an access token, eg.
-`https://user:token@example.com/repo.git`. So that the list is safe to share,
-eg. in a bug report or a screen recording, these credentials are replaced with
-`***`.
+`git remotes` replaces passwords and some access tokens with `***`. Check the
+output before sharing it. Tokens in URL paths or query strings remain visible.
 
 - In any URL with a scheme, such as `https://` or `ssh://`, a password is
   hidden, and the user name is kept, eg. `https://user:***@example.com/repo.git`.

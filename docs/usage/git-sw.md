@@ -1,8 +1,7 @@
 # `git sw`
 
-Shortcut for `git switch`. All parameters are forwarded to the underlying `git switch` command.
-
-`git switch` is the modern, focused alternative to `git checkout` for switching branches. It was introduced in Git 2.23 to provide a clearer, safer interface for branch operations without the complexity of `git checkout`.
+Use `git sw` to switch branches. It passes all arguments unchanged to
+[`git switch`](https://git-scm.com/docs/git-switch), available since Git 2.23.
 
 ## Usage
 
@@ -12,31 +11,35 @@ $ git sw [...]
 
 ## Examples
 
-Switch to an existing branch:
+Switch to an existing branch.
 
 ```
 $ git sw feature-branch
 ```
 
-Create a new branch and switch to it:
+Create a new branch and switch to it.
 
 ```
 $ git sw -c new-feature
 ```
 
-Force-create a branch (overwrites if it exists):
+Create `hotfix` or reset it to the current commit, then switch to it.
 
 ```
 $ git sw -C hotfix
 ```
 
-Switch to the previous branch:
+Switch to the previous branch.
 
 ```
 $ git sw -
 ```
 
-See [git-switch](https://git-scm.com/docs/git-switch) for further documentation.
+Check out a specific commit with a detached `HEAD`.
+
+```
+$ git sw --detach a1b2c3d
+```
 
 ## See also
 

@@ -14,7 +14,7 @@ Uncommitted changes are never pushed.
 
 Annotated tags that point to the pushed commits, and that are missing from the
 remote, are pushed too, with `--follow-tags`. Lightweight tags are not pushed.
-A new tag is pushed even if its branch has no new commits.
+A new annotated tag is pushed even if its branch is up to date.
 
 Nothing is ever force-pushed. If a branch's upstream branch has commits that are
 not in the branch, the branch is not pushed. If the branch is only behind its

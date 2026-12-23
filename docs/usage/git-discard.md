@@ -16,8 +16,8 @@ files are not deleted. To discard all staged and working changes in a way that
 can be undone, use [`git undo`](./git-undo.md) instead.
 
 Before anything is discarded, the command lists the files with working changes
-and asks you to confirm. Type `y` or `yes` to discard the changes. Any other
-answer, or no answer, aborts the command without changing anything.
+and asks you to confirm. Type `y`, `Y`, `yes`, `Yes`, or `YES` to discard the
+changes. Press Enter or give any other answer to keep them.
 
 > [!CAUTION]
 > This command permanently deletes uncommitted work. The discarded changes were
@@ -33,10 +33,10 @@ $ git discard <path>... [--no-color]
 
 At least one path is required, and several paths may be given. Each path is
 relative to the current directory, as for `git checkout`, and it may be a file,
-a directory, or a glob pattern, eg. `'*.css'`. Files outside the paths are left
-as they are. The files are listed relative to the root of the repository. A
-file whose name begins with a dash must be named with a leading `./`, eg.
-`git discard ./-notes.txt`, so that it is not taken for an option.
+a directory, or a glob pattern. Quote patterns such as `'*.css'` so Git expands
+them. The command lists changed files relative to the repository root and
+leaves other files alone. If a filename starts with a dash, prefix it with
+`./` so GitEx treats it as a path, as in `git discard ./-notes.txt`.
 
 If none of the files at the paths have working changes, the command says so
 and exits successfully, without asking anything.
@@ -45,7 +45,7 @@ The command fails, without discarding anything, if any path does not match a
 tracked file, including when it names an untracked file. Git's own error
 message is shown above the command's error. It also fails if any of the files
 have unresolved merge conflicts, if Git cannot update the working tree, or if
-it is not run inside a Git working tree, eg. outside a Git repository, in a
+it is not run inside a Git working tree, e.g., outside a Git repository, in a
 bare repository, or inside a `.git` directory. It exits with status 1 if you
 decline the confirmation.
 

@@ -1,6 +1,6 @@
 # `git state`
 
-Concise view of `git status`.
+Show the current branch and changed files in short format.
 
 The state of the working tree and the staging index is shown in the short
 format of `git status`, with a header line that adds branch and tracking

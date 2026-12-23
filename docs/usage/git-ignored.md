@@ -1,6 +1,6 @@
 # `git ignored`
 
-List the tracked files whose local changes are ignored.
+List tracked files marked "assume unchanged" in the index.
 
 A file is ignored by [`git ignore`](./git-ignore.md), which marks it as
 "assume unchanged" in the staging index. Git then stops checking the file for
@@ -15,8 +15,8 @@ subdirectory. Paths are shown relative to the current directory, as for
 as configured by `core.quotePath` in your Git configuration.
 
 This command does not list untracked files that are excluded by a `.gitignore`
-file. Use `git status --ignored` to see those. Files that are marked "skip
-worktree", eg. by a sparse checkout, are not listed either.
+file. Use `git status --ignored` to see those. Files marked only "skip
+worktree" are also omitted.
 
 ## Usage
 

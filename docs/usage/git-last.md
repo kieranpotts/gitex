@@ -1,6 +1,6 @@
 # `git last`
 
-Show the last commit and a summary of the files it changed.
+Show the commit at `HEAD` and summarize the files it changed.
 
 The output includes the full commit hash, author, date, message, and file
 statistics. For a merge, Git compares the result with the first parent. For

@@ -1,5 +1,10 @@
 # `git bump`
 
+> [!NOTE]
+> This page describes planned behavior. `git bump --help` and `-h` show
+> usage instructions. Without a help flag, the command reports an error
+> and exits with status `1`.
+
 Work out the next semantic version from the commits made since the last release, promote the changelog's "unreleased" section to that version, update the version manifests, and commit the lot as `version: <version>`.
 
 The command works like this:

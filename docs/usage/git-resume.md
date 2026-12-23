@@ -14,12 +14,12 @@ with ` - WIP`, eg. `Login form - WIP`. The match is case-sensitive. Any other
 commit is left alone. Only the last commit is undone, even if the commit before
 it is a WIP commit too.
 
-If the WIP commit is the first commit of its branch, eg. in a new repository,
-then the branch is returned to its unborn state, with no commits, and every
-file in the working tree becomes untracked.
+If the WIP commit has a parent, `git resume` runs `git reset --mixed HEAD^`.
+If it has no parent, the branch returns to its unborn state, with no commits,
+and all files in the working tree become untracked.
 
-Under the hood, this command runs `git reset --mixed HEAD^`. The hash of the
-WIP commit is shown, so it can still be recovered, eg. with `git reset <hash>`.
+The success message includes the WIP commit's hash so you can recover the
+commit with `git reset <hash>`.
 
 > [!CAUTION]
 > This command rewrites commit history. If you have already pushed the WIP

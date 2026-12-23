@@ -1,34 +1,34 @@
 # `git cl`
 
-Shortcut for `git clone`. All parameters are forwarded to the underlying `git clone` command.
+`git cl` passes all arguments to `git clone` unchanged.
 
 ## Usage
 
 ```
-$ git cl [...]
+$ git cl [<options>] <repository> [<directory>]
 ```
 
 ## Examples
 
-Clone a repository:
+Clone a repository into a new directory named after the repository.
 
 ```
 $ git cl https://github.com/<user>/<repo>.git
 ```
 
-Clone into a specific directory:
+Choose a destination directory.
 
 ```
 $ git cl https://github.com/<user>/<repo>.git <dir>
 ```
 
-Clone with options (shallow clone):
+Create a shallow clone with just the latest commit.
 
 ```
 $ git cl --depth 1 https://github.com/<user>/<repo>.git
 ```
 
-Clone a specific branch:
+Check out a specific branch after cloning.
 
 ```
 $ git cl --branch develop https://github.com/<user>/<repo>.git

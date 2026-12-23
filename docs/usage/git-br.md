@@ -16,7 +16,9 @@ $ git br [<branch>] [--no-color]
 
 If no branch name is provided, you will be prompted to enter one interactively.
 
-The operation will fail if the specified branch name already exists.
+If the local branch already exists, Git reports an error and skips checkout.
+The script still attempts to push the current HEAD. If the push fails after
+a successful checkout, the new branch remains checked out.
 
 Options:
 
@@ -24,7 +26,7 @@ Options:
 
 ## Configuration
 
-By default, when the new local branch is created, `git br` will automatically push the branch to the default upstream repository and sets up tracking with the pushed branch. The name of the default remote repository is assumed to be "origin", as per Git's conventions:
+By default, `git br` pushes to `origin` and sets up tracking.
 
 ```
 $ git push --set-upstream origin HEAD
@@ -42,13 +44,11 @@ Now, `git br` will push new branches to the remote named "upstream" instead of "
 $ git br my-branch
 ```
 
-All GitEx commands will assume your default remote is named "upstream", across all your local repositories. If yuo need to further override this default on a case-by-case basis, you will need to override the variable for individual `git br` commands:
+To override this setting for a single command, specify the remote inline.
 
 ```
-$ GITEX_DEFAULT_REMOTE_NAME=upstream git br my-feature
+$ GITEX_DEFAULT_REMOTE_NAME=origin git br my-feature
 ```
-
-Most Git users stick with Git's default name for remote repositories – "origin" – so it is not expected many users will need to adjust this configuration. But it's there if you need it.
 
 ## Examples
 

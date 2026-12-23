@@ -11,11 +11,9 @@ were before the files were ignored. Any local changes that were made while a
 file was ignored are kept, and they show up as soon as the file is unignored.
 
 The path is relative to the current directory, as for `git add`, and it may be
-a file, a directory, or a glob pattern, eg. `'*.local.yml'`. The mark is
-cleared from every ignored file at the path. Use `:/` as the path to unignore
-every file in the working tree, wherever you are in it. When it is done, the
-command says how many files it unignored. Tracked files at the path that were
-not ignored are left as they are, and they are not counted. Use
+a file, a directory, or a glob pattern such as `'*.local.yml'`. The command
+reports how many matching files had their "assume unchanged" mark cleared.
+Use `:/` to unignore every file in the working tree from any subdirectory. Use
 [`git ignored`](./git-ignored.md) to list every file whose changes are ignored.
 
 > [!NOTE]

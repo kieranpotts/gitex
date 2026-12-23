@@ -9,10 +9,9 @@ remote-tracking branches of branches that have been deleted from the remote,
 such as `origin/old-feature`, are removed. A remote that cannot be fetched does
 not stop the others from being fetched.
 
-Then every local tag that is on none of the remotes is deleted. A tag that is
-on any one of the remotes is kept. No tag is deleted unless every remote was
-fetched successfully, because otherwise the command cannot know which tags the
-remotes have.
+Once every fetch succeeds and Git lists the tags on every remote, the command
+deletes local tags that are absent from all remotes. It keeps any tag found on
+at least one remote.
 
 Then your local branches are brought into line with the remote branches:
 
@@ -34,8 +33,8 @@ have been merged, see [`git fell`](./git-fell.md).
 > [!CAUTION]
 > This command deletes local tags without asking for confirmation. A tag that
 > you have created but not yet pushed to any remote is deleted too. Push your
-> tags before you run it, eg. with `git push origin <tag>`. Each deleted tag is
-> reported, with the command that restores it.
+> tags first with a command such as `git push origin <tag>`. For each deleted
+> tag, the command prints its original object ID and how to restore it.
 
 ## Usage
 
@@ -63,18 +62,19 @@ changed:
 - A branch that tracks a branch on a remote that could not be fetched.
 
 A branch that has diverged from its upstream branch is not changed, and counts
-as a failure. Switch to it, and rebase it onto its upstream branch, eg. with
-[`git down`](./git-down.md). A branch that Git refuses to move, eg. because a
-rebase of it is in progress in a worktree, also counts as a failure. A failure
-does not stop the other branches from being updated.
+as a failure. Switch to it and run [`git down`](./git-down.md) to rebase it
+onto its upstream branch. Git may also refuse to move a branch if a rebase is
+in progress in a worktree. This counts as a failure too. In either case, the
+command continues updating the other branches.
 
 A tag that has been moved on a remote is not updated, and the fetch of that
 remote fails. If you are sure that you want the remote's version of the tag,
 update it with `git fetch --tags --force <remote>`.
 
-The command exits with status 1 if any remote cannot be fetched, or if any
-branch fails. It also fails, and changes nothing, if there are no remotes, or
-outside a Git working tree.
+The command exits with status 1 if it fails to fetch a remote, list its tags,
+delete a tag, or update or create a branch. It also exits with status 1 without
+changing anything if there are no remotes or you run it outside a Git working
+tree.
 
 Options:
 

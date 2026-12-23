@@ -1,6 +1,11 @@
 # `git release`
 
-Release a version, by tagging its version commit, fast-forwarding the release-ready trunk to the tag, and fast-forwarding the release trunk to match, each in its own worktree.
+> [!NOTE]
+> This page describes planned behavior. `git release --help` and `-h` show
+> usage instructions. Without a help flag, the command reports an error
+> and exits with status `1`.
+
+Tag the version commit and fast-forward the release-ready and release trunks to that commit, each in its own worktree.
 
 After a release, the tag `v<version>`, the `[<pipeline>/]ready` trunk, and the `[<pipeline>/]release` trunk all point at the same commit: the one whose subject is `version: <version>`. [`git bump`](./git-bump.md) makes that commit.
 

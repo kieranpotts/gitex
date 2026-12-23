@@ -1,6 +1,6 @@
 # `git working`
 
-List the files with unstaged changes in the working tree.
+Summarize unstaged changes by file.
 
 Each tracked file whose copy in the working tree differs from its copy in the
 staging index is listed on its own line, with a count of the lines changed and

@@ -1,10 +1,9 @@
 # `git upstream`
 
-Show the name of the upstream branch that is tracked by the current branch.
+Show the name of the current branch's upstream.
 
-The name of the upstream branch of the branch that is checked out in the
-current worktree is printed, and nothing else. The name is never colored, so
-the output can be captured by scripts, eg. `upstream="$(git upstream)"`.
+Only the upstream name is printed to stdout, without color, so scripts can
+capture it with `upstream="$(git upstream)"`.
 
 An upstream branch on a remote is named after its remote-tracking branch, with
 the name of the remote first, eg. `origin/main`. A branch can also track

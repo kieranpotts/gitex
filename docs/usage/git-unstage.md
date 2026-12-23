@@ -1,15 +1,17 @@
 # `git unstage`
 
-Remove all changes from the staging index, keeping them in the working tree.
-This is an alias for `git reset`, and it undoes [`git track`](./git-track.md).
+Unstage all changes without modifying the working tree. This undoes
+[`git track`](./git-track.md).
 
 Every staged change in the whole repository is unstaged, even when the command
 is run from a subdirectory, so that the index matches the last commit again.
-The changes themselves are kept in the working tree, where they can be staged
-again, so nothing is lost. Staged modifications and deletions become unstaged
-changes, and newly staged files become untracked again. Changes that were not
-staged, and untracked files, are left as they are. In a repository with no
-commits yet, every file is removed from the index.
+If you edited a file after staging it, only the current working copy remains.
+Any edits that existed only in the index are lost.
+
+Staged modifications and deletions become unstaged changes, and newly staged
+files become untracked again. Changes that were not staged, and untracked
+files, are left as they are. In a repository with no commits yet, every file
+is removed from the index.
 
 Unlike `git reset` with no arguments, the command does not cancel a merge,
 cherry-pick, or revert that is in progress. Unstaging resolved files during a

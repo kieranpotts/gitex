@@ -1,19 +1,16 @@
 # `git delete`
 
-Delete a local branch, but only if its changes have been merged elsewhere.
+Delete a local branch. The upstream branch is left untouched.
 
-This is a safe delete. The branch is deleted straight away only if it is fully
-merged into its upstream branch, or into the checked-out branch if it has no
-upstream. These are the same rules that `git branch --delete` follows. If the
-branch has commits that are not merged, you are warned and asked whether to
-force-delete it. Answering anything other than `y` aborts the operation without
-making any changes.
+Like `git branch --delete`, this command checks whether the branch is fully
+merged into its upstream, or into `HEAD` if it has no upstream. If it is,
+the command deletes the branch without prompting.
 
-Only the local branch is deleted. Its upstream branch, if any, is left alone on
-the remote.
+If the branch has unmerged commits, you are asked to confirm a force-delete.
+Enter `y`, `Y`, `yes`, `Yes`, or `YES` to proceed. Press Enter or give any other
+answer to keep the branch.
 
-When a branch is deleted, the commit hash it pointed to is printed, so that you 
-can restore the branch if you need to.
+After deletion, the command prints the commit hash the branch pointed to.
 
 > [!CAUTION]
 > If you confirm a force-delete, the commits that are only on that branch are

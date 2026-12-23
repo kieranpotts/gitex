@@ -4,10 +4,9 @@ Stop tracking files, by removing them from the index while keeping them in the
 working tree. This is an alias for `git rm --cached` and the opposite of the
 [`git track`](./git-track.md) alias.
 
-The files at the given path are removed from the index, so their deletion is
-staged for the next commit. When that commit is made, the files are removed
-from the repository, but they are not deleted from your filesystem. From then
-on Git lists them as untracked files, unless they match a `.gitignore` rule.
+For a committed file, Git stages its deletion for the next commit. For a
+newly staged file, Git simply unstages the addition. In both cases, Git
+lists the file as untracked unless it is ignored.
 This is useful for a file that was committed by mistake, such as a local
 configuration file or a build output. Add the file to `.gitignore` as well, so
 that it is not tracked again by accident.

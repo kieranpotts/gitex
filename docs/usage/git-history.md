@@ -1,6 +1,6 @@
 # `git history`
 
-Show the history of the current branch as a graph, starting at `HEAD`.
+Show all commits reachable from `HEAD` as a graph.
 
 Each entry shows the abbreviated commit hash, subject, relative age, author,
 and any branch or tag names. Git shortens long subjects to fit a 60-column

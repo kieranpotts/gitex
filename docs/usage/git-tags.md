@@ -1,6 +1,6 @@
 # `git tags`
 
-List all tags, sorted by commit date.
+List all tags by commit date, newest first.
 
 This is an alternative to `git tag`, with the tags of the most recent commits
 at the top of the list. Each tag is shown with the relative date of the commit

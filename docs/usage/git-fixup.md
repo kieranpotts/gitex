@@ -51,7 +51,7 @@ commit, such as `HEAD~2` or `:/login`. It defaults to `HEAD`, the last commit.
 The commit must be in the history of the checked-out branch, or of `HEAD` if it
 is detached.
 
-The operation fails, and changes nothing, in the following cases.
+The command fails in the following cases.
 
 - There are no commits, or `<ref>` does not name a commit in the checked-out
   history.
@@ -69,7 +69,7 @@ The operation fails, and changes nothing, in the following cases.
 - The changes conflict with a later commit, or would leave the commit with no
   changes of its own.
 
-- Git cannot make the commit, eg. because a pre-commit hook rejects it. Git's
+- Git cannot create the commit, for example if a pre-commit hook rejects it. Git's
   own error message is shown above the command's error. If the command had
   staged the changes in the working tree, then they remain staged.
 
@@ -111,7 +111,7 @@ $ git log --oneline
 Find the commit to fix up by searching the commit messages:
 
 ```
-$ git fixup :/session
+$ git fixup ':/Add session'
 success: Fixed up commit 1a2b3c4 as 7f3e1d2.
 2 later commits were recreated on top of it.
 ```

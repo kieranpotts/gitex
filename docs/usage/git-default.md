@@ -1,20 +1,16 @@
 # `git default`
 
-Show the name of the default branch, as configured in the "origin" repo.
+Show the default branch recorded in your local `origin/HEAD` ref.
 
-The name of the branch that your local `origin/HEAD` ref points to is printed,
-and nothing else. The name is never colored, so the output can be captured by
-scripts, eg. `branch="$(git default)"`. The result does not depend on which
-branch is checked out.
+`git default` prints only the branch name, without color, regardless of which
+branch is checked out. It never contacts the remote.
 
-The remote is not contacted, so the answer can be out of date. `origin/HEAD` is
-set when you clone a repository, and it is not updated by `git fetch` or
-`git pull`. If the default branch is later changed in the upstream repository,
-or if you added the "origin" remote by hand rather than cloning it, then run the
-following command. It looks up the default branch on the remote, and updates
-`origin/HEAD` to match.
+Git normally sets `origin/HEAD` when you clone a repository. If you added
+`origin` by hand or the default branch has changed, the ref may be missing
+or out of date. Fetch the remote branches, then ask Git to update `origin/HEAD`.
 
 ```
+$ git fetch origin
 $ git remote set-head origin --auto
 ```
 
@@ -49,10 +45,10 @@ $ git default
 main
 ```
 
-Switch to the default branch from a script:
+In a script, switch branches only if the lookup succeeds.
 
-```
-$ git switch "$(git default)"
+```sh
+branch=$(git default) && git switch "$branch"
 ```
 
 If `origin/HEAD` is not set, the command fails:

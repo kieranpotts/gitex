@@ -3,8 +3,9 @@
 Show the history of a file, starting at `HEAD`.
 
 The graph uses the format of [`git history`](./git-history.md). Git follows
-renames it can detect with `git log --follow`. A deleted file can still have
-a history. A path with no matching commits produces no entries.
+renames it can detect with `git log --follow`. To see the history of a deleted
+file, supply its path at the time of deletion. If no commits match the path,
+the command succeeds without printing any entries.
 
 ## Usage
 

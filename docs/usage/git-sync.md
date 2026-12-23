@@ -10,10 +10,10 @@ The remote of the upstream branch is fetched once, with `--prune`, so that
 remote-tracking branches whose branches have been deleted from the remote are
 removed. If the upstream branch has new commits, the current branch is rebased
 onto it, with `git rebase --fork-point`, as `git pull --rebase` does. No merge
-commit is ever made, whatever your `pull.rebase` setting. Then the new commits
-of the current branch are pushed, together with any annotated tags that point
-to them, with `--follow-tags`. Lightweight tags are not pushed. After the
-rebase, the push is always a fast-forward, so it is never forced.
+commit is ever made, whatever your `pull.rebase` setting. The command then
+pushes new commits with `--follow-tags`. This also pushes missing annotated
+tags on commits reachable from the current branch, even when the branches are
+already in sync. Lightweight tags are skipped. The push is never forced.
 
 Your staged and working changes to tracked files are stashed before the rebase,
 and restored afterwards. Staged changes stay staged. Untracked files are left
@@ -103,7 +103,7 @@ success: Pushed 3 commits from 'feature' to new branch 'origin/feature' (c2d5e17
 Branch 'feature' now tracks 'origin/feature'.
 ```
 
-If the branches are already in sync, nothing is changed:
+If the branches are already in sync and there are no tags to push:
 
 ```
 $ git sync

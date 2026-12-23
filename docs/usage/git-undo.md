@@ -1,8 +1,8 @@
 # `git undo`
 
 Undo all staged and working changes, returning the working tree to the last
-commit. The changes are saved in a save-point commit first, so they can be
-restored.
+commit. A save-point commit records the working tree before the reset. If a
+file has both staged and unstaged changes, only its working copy is saved.
 
 This is a safer alternative to `git reset --hard`, whose effects cannot be
 undone. Every change in the working tree, including new (untracked) files, is
@@ -24,8 +24,8 @@ signing. It is made without changing the staging index, so nothing is changed if
 it cannot be made.
 
 Before anything is undone, the command lists the files with changes and asks you
-to confirm. Type `y` or `yes` to undo the changes. Any other answer, or no
-answer, aborts the command without changing anything.
+to confirm. Type `y`, `Y`, `yes`, `Yes`, or `YES` to undo the changes. Any other
+answer, or no answer, aborts the command without changing anything.
 
 To undo the last commit, rather than the changes made since, use
 [`git uncommit`](./git-uncommit.md). To discard the working changes to some

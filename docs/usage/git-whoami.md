@@ -1,10 +1,11 @@
 # `git whoami`
 
-Display the currently configured Git user identity.
+Show the name and email address configured in Git.
 
-This command shows the user name and email address that will be used for commits in the current repository. It checks both local repository configuration and global configuration, with local settings taking precedence.
-
-If either the name or email is not configured, `[not set]` is displayed for that field. This helps identify configuration issues before making commits.
+Git resolves `user.name` and `user.email` separately. Local settings override
+global settings. An empty value appears as `[not set]`. If either key is
+missing from Git's configuration, the command exits with status 1 and
+prints nothing.
 
 ## Usage
 
@@ -26,7 +27,7 @@ name:  Kieran Potts
 email: kieranpotts@users.noreply.github.com
 ```
 
-When user identity is not configured:
+When both values are empty:
 
 ```
 $ git whoami
@@ -34,7 +35,7 @@ name:  [not set]
 email: [not set]
 ```
 
-Or when the user identity is partially configured:
+When only the email address is empty:
 
 ```
 $ git whoami

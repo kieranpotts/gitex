@@ -5,8 +5,8 @@ branch.
 
 The current branch is moved forward to the latest commit of the target branch.
 No merge commit is ever made, whatever your `merge.ff` setting. This only works
-if every commit in the current branch is already in the target branch. If the
-current branch has commits of its own, the two branches have diverged, and
+if every commit in the current branch is already in the target branch. If each
+branch has commits the other lacks, the branches have diverged, and
 `git ff` refuses to merge them. Rebase one branch onto the other first, then
 try again.
 

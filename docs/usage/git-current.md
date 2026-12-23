@@ -43,10 +43,11 @@ $ git current
 feature/login
 ```
 
-Use the name of the current branch in a script:
+In a script, push only if `git current` succeeds. Use the full branch ref to
+avoid ambiguity if a tag has the same name.
 
-```
-$ git push --set-upstream origin "$(git current)"
+```sh
+branch=$(git current) && git push --set-upstream origin "refs/heads/$branch"
 ```
 
 With `HEAD` detached, the command fails:

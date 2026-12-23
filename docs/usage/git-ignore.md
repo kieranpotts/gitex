@@ -13,9 +13,9 @@ local staging index only. It is not committed, and it is not shared with other
 clones of the repository.
 
 The path is relative to the current directory, as for `git add`, and it may be
-a file, a directory, or a glob pattern, eg. `'*.local.yml'`. Every tracked file
-at the path is marked. Files outside the path are left as they are. When it is
-done, the command says how many files it marked. Use
+a file, a directory, or a glob pattern such as `'*.local.yml'`. The command
+marks only matching tracked files and reports how many matched, including
+files already marked "assume unchanged." Use
 [`git ignored`](./git-ignored.md) to list every file whose changes are ignored.
 
 > [!NOTE]

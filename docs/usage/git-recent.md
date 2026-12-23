@@ -19,7 +19,7 @@ Run the command in a repository where `HEAD` points to a commit.
 
 ## Examples
 
-On a short branch history, the graph includes the first commit.
+If the history contains 25 commits or fewer, the graph shows them all.
 
 ```
 $ git recent

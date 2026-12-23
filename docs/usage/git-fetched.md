@@ -1,6 +1,6 @@
 # `git fetched`
 
-Show incoming commits from the latest fetch that are missing from `HEAD`.
+Show fetched commits that are missing from `HEAD`.
 
 GitEx reads every tip recorded in `FETCH_HEAD`, including branches other
 than the current upstream. It lists each reachable commit once and excludes

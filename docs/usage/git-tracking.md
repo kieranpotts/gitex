@@ -1,7 +1,6 @@
 # `git tracking`
 
-Same as [`git branches`](./git-branches.md) but also shows the names of the
-tracked upstream branches.
+List local branches and their upstreams, if configured.
 
 All the local branches are listed as for `git branches`, with the most recently
 revised branches at the top of the list. Each branch is shown with the relative
@@ -56,7 +55,7 @@ $ git tracking
 
 Here `main` is two commits behind `origin/main`, `feature/search` has one
 commit that has not been pushed, the upstream of `feature/login` has been
-deleted, `fix/typo` has never been pushed, and `experiment` tracks the local
+deleted, `fix/typo` has no upstream, and `experiment` tracks the local
 `main` branch.
 
 ## See also

@@ -18,10 +18,9 @@ the following forms. The match is case-sensitive.
 
 - `<msg> - WIP`, if a message is given, eg. `Login form - WIP`.
 
-If the last commit is already a WIP commit, it is amended rather than a new WIP
-commit being made. So you can keep running `git wip` to build up a single WIP
-commit, saving your progress as you go. The amended commit keeps its message,
-unless you give a new one.
+If the last commit is a WIP commit, `git wip` amends it and keeps its message
+unless you supply a new one. If you undo all the changes in that commit and
+run `git wip` again, the amended commit is empty.
 
 A WIP commit holds unfinished work, which may well fail your checks. So the
 `pre-commit` and `commit-msg` hooks are skipped, as for

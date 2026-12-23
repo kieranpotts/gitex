@@ -1,16 +1,10 @@
 # `git uncommit`
 
-Undo the last commit, returning the changes introduced in the commit to the staging area.
+Undo the last commit and keep its changes staged.
 
 This command is useful when you realize immediately after making a commit that you need to make additional changes, or when you want to reorganize your commits. The commit is removed from the history, but all changes remain staged and ready to be recommitted.
 
 Under the hood, this command uses `git reset HEAD~1 --soft`, which moves the HEAD pointer back one commit while preserving the staging area and working directory.
-
-To completely discard the changes from the last commit (equivalent to `git reset HEAD~1 --hard`), you can combine this command with [`git undo`](./git-undo.md):
-
-```
-$ git uncommit && git undo
-```
 
 > [!CAUTION]
 > This command rewrites commit history. Avoid using it on commits that have already been pushed to a shared repository unless you understand the implications of force pushing.
@@ -84,16 +78,14 @@ Now you have three well-organized commits instead of one monolithic commit.
 
 ### Discarding the last commit entirely
 
-To completely remove the last commit and discard all changes:
+To discard the changes after undoing the commit, run [`git undo`](./git-undo.md).
+
+> [!WARNING]
+> If you confirm, `git undo` discards all pending changes, including unrelated edits and untracked files. Its save-point commit records the working copy of each file. A different staged version is lost.
 
 ```
 $ git uncommit && git undo
 ```
-
-This is equivalent to `git reset HEAD~1 --hard`.
-
-> [!WARNING]
-> You risk permanently losing changes if you do this.
 
 ## See also
 

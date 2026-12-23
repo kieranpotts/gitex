@@ -4,9 +4,9 @@ Create an orphaned branch, with no parent commits, and switch to it.
 
 This is useful to start a fresh trunk that is not based on any previous work. You might use this, for example, to create a `gh-pages` branch as a build target, but which is otherwise unconnected to the history of the source branches.
 
-By default, the files of the previously checked-out branch, plus any working changes, including untracked files, are carried over to the new branch and staged, ready for its first commit. Nothing is lost.
+By default, the files of the previously checked-out branch, plus any working changes, including untracked files, are carried over to the new branch and staged, ready for its first commit.
 
-If the `--fresh` option is provided, the index and working tree are cleared instead, so the new branch starts empty. Tracked files, staged changes, unstaged changes, and untracked files are all deleted. Ignored files are kept. If there are any uncommitted changes or untracked files, they are listed and you are asked to confirm before anything is deleted. Answering anything other than `y` aborts the operation without making any changes.
+If the `--fresh` option is provided, the index and working tree are cleared instead, so the new branch starts empty. Tracked files, staged changes, unstaged changes, and untracked files are all deleted. Ignored files are kept. If there are any uncommitted changes or untracked files, they are listed and you are asked to confirm before anything is deleted. Enter `y`, `Y`, `yes`, `Yes`, or `YES` to continue. Any other response aborts the operation without making any changes.
 
 Unlike [`git br`](./git-br.md), the new branch is not pushed upstream. Until there is at least one commit in the orphaned branch's history, there is nothing to push.
 

@@ -29,9 +29,9 @@ $ git backup [<branch>] [--no-color]
 If no branch is provided, the current branch is backed up. Only local branches
 can be backed up, not remote-tracking branches such as `origin/main`.
 
-The operation fails if the branch does not exist, or if its backup branch
-already exists. It also fails if no branch is provided and `HEAD` is detached,
-or the current branch has no commits yet.
+The operation fails if the branch does not exist or its backup already exists.
+If `HEAD` is detached or the current branch has no commits, name an existing
+local branch explicitly, for example `git backup main`.
 
 Options:
 

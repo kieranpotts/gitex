@@ -12,11 +12,16 @@ made, whatever your `pull.rebase` setting. If the upstream branch has no new
 commits, there is nothing to do, and nothing is changed.
 
 Your staged and working changes to tracked files are stashed before the rebase,
-and restored afterwards. Staged changes stay staged. Untracked files are left
+and restored with their staging intact if possible. Untracked files are left
 in place. If the rebase would overwrite an untracked file, Git refuses, and
-nothing is changed. If your changes conflict with the pulled commits, they are
-restored with conflict markers, and also kept in the stash, and a warning is
-shown. Existing stash entries are never touched.
+your branch stays unchanged.
+
+If restoring your changes causes conflicts, the pull still succeeds. You get
+a warning and a copy of your changes stays in the stash. If only the staged
+changes conflict, Git restores the working tree without restoring the original
+staging index. If the working changes conflict, resolve the conflicts in the
+working tree. Check `git status` before committing. Existing stash entries
+are never touched.
 
 If the rebase causes conflicts, it is aborted, and the branch, the staging
 index, and the working tree are restored to how they were before. The

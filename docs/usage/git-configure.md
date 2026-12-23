@@ -6,10 +6,10 @@ This is a shortcut for `git config --global --edit`. It works inside or
 outside a repository. Changes you save apply across repositories, although
 individual repositories can override those settings.
 
-Git normally opens `~/.gitconfig`. If that file is missing and an XDG
-configuration file already exists, Git can open that file instead, usually
-`~/.config/git/config`. Set `GIT_CONFIG_GLOBAL` to select a different file.
-Git can create the file if it does not exist.
+Git normally opens `~/.gitconfig`. If that file is missing, Git uses an
+existing `$XDG_CONFIG_HOME/git/config` (usually `~/.config/git/config`).
+If neither file exists, Git can create `~/.gitconfig`. Set
+`GIT_CONFIG_GLOBAL` to select a different file.
 
 ## Usage
 

@@ -8,8 +8,9 @@ other out, the file disappears from the summary. Before the first commit,
 the comparison starts from an empty tree.
 
 Untracked files appear below the statistics with a `??` prefix. They do not
-count toward the totals. Ignored files are omitted. A clean working tree
-produces no output.
+count toward the totals. Ignored files are omitted. Even from a subdirectory,
+the summary covers the entire working tree and shows paths relative to its
+root. A clean working tree produces no output.
 
 With a commit argument, Git shows only the statistics for that commit. A
 merge is compared with its first parent and a root commit with an empty tree.
@@ -37,7 +38,7 @@ $ git changes
 ?? draft
 ```
 
-Review the files introduced by the previous commit.
+Review the changes made by the previous commit.
 
 ```
 $ git changes HEAD^

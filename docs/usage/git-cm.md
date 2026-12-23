@@ -1,15 +1,15 @@
 # `git cm`
 
-Commit changes, staging them first if nothing has been staged. This is a
-shortcut for `git add --all && git commit`.
+Commit staged changes. If nothing is staged, `git cm` runs `git add --all`
+before committing.
 
 - If you have **staged changes**, only those changes are committed. Other
   changes, both unstaged and untracked, are left in the working tree.
 
 - If you have **no staged changes**, every change in the whole working tree is
   staged and committed, including new (untracked) files and deleted files. This
-  is so even when the command is run from a subdirectory. Ignored files are not
-  committed. Add files that should stay untracked to your
+  applies even from a subdirectory and when `status.showUntrackedFiles`
+  hides new files. To keep files untracked, add them to your
   [gitignore](https://git-scm.com/docs/gitignore) rules.
 
 - If your working tree is **clean**, a message is displayed and nothing is
@@ -25,16 +25,20 @@ prompted to enter a one-line message. Your Git hooks run as they do for
 $ git cm [<msg>] [--no-color]
 ```
 
-Quote a message that contains spaces, eg. `git cm "Fix the login form"`.
+Quote messages that contain spaces, as in `git cm "Fix the login form"`.
+If the message starts with a dash, run `git cm` and enter it at the prompt.
+GitEx treats arguments that start with a dash as options.
 
-If there is nothing to commit, the command says so and succeeds, without
-prompting for a message. The operation fails if the message is empty, in
-which case nothing is staged or committed. It also fails if Git cannot stage
-or commit the changes, eg. if a `pre-commit` hook rejects the commit. Git's own
-error message is shown above the command's error. Changes that the command
-staged remain staged after a failed commit. It also fails if it is not run
-inside a Git working tree, eg. outside a Git repository, in a bare repository,
-or inside a `.git` directory.
+An empty or whitespace-only message causes the command to fail before
+staging any changes. If the working tree is clean and you omit the message,
+the command succeeds without prompting.
+
+Run `git cm` inside a Git working tree. It fails in a bare repository,
+inside a `.git` directory, or outside a repository.
+
+If Git fails to stage or commit changes, its diagnostics appear before
+the GitEx error. Changes staged by `git cm` remain staged if the commit
+fails, for example when a `pre-commit` hook rejects it.
 
 Options:
 

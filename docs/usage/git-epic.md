@@ -1,5 +1,10 @@
 # `git epic`
 
+> [!NOTE]
+> This page describes planned behavior. `git epic --help` and `-h` show
+> usage instructions. Without a help flag, the command reports an error
+> and exits with status `1`.
+
 Start a long-lived epic branch, cut from the tip of the delivery pipeline's development trunk, and checked out in a new worktree of its own.
 
 An epic branch carries a large body of work that takes a long time, or that several people work on together, eg. a rewrite of a subsystem. It is named `[<pipeline>/]epic/[<id>-]<slug>`, eg. `latest/epic/billing-v2-rewrite`. Unlike a temp branch, an epic branch is shared, so its history is never rewritten. While the work goes on, the development trunk is merged into the epic to keep it current. When the work is done, the epic is squashed into the development trunk as a single commit. [`git integrate`](./git-integrate.md) does both. For a small piece of work owned by one person, use [`git temp`](./git-temp.md) instead.
@@ -12,7 +17,7 @@ The command works like this:
 
 3. It creates the branch at the tip of the development trunk, checked out in a new worktree beside the others, named after the branch with each `/` replaced by `-`, eg. `<project>/latest-epic-billing-v2-rewrite`.
 
-The current worktree is never touched, so it may be dirty. No worktree is switched to another branch, and nothing is committed or pushed. Because an epic is shared, you will usually want to push it straight away, with the command printed on the last line of the output.
+The current worktree may be dirty unless it has the development trunk checked out. No worktree is switched to another branch, and nothing is committed or pushed. Because an epic is shared, you will usually want to push it straight away, with the command printed on the last line of the output.
 
 ## Usage
 
@@ -48,7 +53,7 @@ Unless `--pipeline` is given, the pipeline is read from the branch checked out i
 
 The command fetches from the `origin` remote, or from the remote named by [`GITEX_DEFAULT_REMOTE_NAME`](../configuration.md#gitex_default_remote_name). If the repository has no such remote, the command warns, skips the fetch, and works from local refs.
 
-The command stops, and changes nothing, in any of these cases:
+The command stops before creating the epic branch in any of these cases:
 
 - The repository is not laid out as described above.
 - The slug or the identifier is invalid, or the full branch name is not a valid Git ref.

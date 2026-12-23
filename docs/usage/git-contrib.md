@@ -1,10 +1,10 @@
 # `git contrib`
 
-List all contributors to a repository, ordered by their total commit count.
+List contributors in descending order by the number of commits they authored.
+Each line shows the commit count, author name, and email address.
 
-This command provides a summary view of all contributors who have made commits to the repository. Each contributor is listed with their name, email address, and the total number of commits they have authored. Contributors are sorted in descending order by commit count, showing the most active contributors first.
-
-The command analyzes the entire commit history accessible from HEAD. If the repository has no commits yet, no output is produced.
+`git contrib` counts commits reachable from `HEAD`. If the current branch has
+no commits, the command succeeds without printing anything.
 
 ## Usage
 
@@ -24,8 +24,6 @@ $ git contrib
      2	Bob Johnson <bob@example.com>
      1	Alice Wong <alice@example.com>
 ```
-
-In this example, Jane Smith is the most active contributor with 3 commits, followed by Bob Johnson with 2 commits, and Alice Wong with 1 commit.
 
 ## See also
 

@@ -1,6 +1,6 @@
 # `git stashed`
 
-Print the number of stash entries in the repository.
+Print the number of entries in the repository's stash.
 
 The count is shared across branches and linked worktrees. Each entry in
 `git stash list` counts once. The command prints a single number followed by

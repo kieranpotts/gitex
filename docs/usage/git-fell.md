@@ -23,7 +23,8 @@ can restore it if you need to.
 
 Some branches are never deleted, even if they are merged:
 
-- the target branch itself;
+- the target branch and its local counterpart (for example, `develop` for
+  `origin/develop`);
 - the default branch, `main`, and `master`;
 - any branch that is checked out in any worktree.
 
@@ -91,7 +92,7 @@ No branches to delete. None are merged into 'main'.
 
 ## See also
 
-- [`git delete`](./git-delete.md): Delete a local branch, but only if its changes have been merged elsewhere.
+- [`git delete`](./git-delete.md): Delete a local branch, with confirmation if it has unmerged commits.
 - [`git default`](./git-default.md): Show the name of the default branch.
 - [`git branches`](./git-branches.md): List all branches by order of last commit.
 - [git-branch `--merged`](https://git-scm.com/docs/git-branch#Documentation/git-branch.txt---mergedcommit)

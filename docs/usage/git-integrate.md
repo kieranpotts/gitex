@@ -1,6 +1,11 @@
 # `git integrate`
 
-Integrate the checked-out branch into another branch of the same delivery pipeline, using the strategy that the pair of branches calls for, and working on the target in its own worktree.
+> [!NOTE]
+> This page describes planned behavior. `git integrate --help` and `-h` show
+> usage instructions. Without a help flag, the command reports an error
+> and exits with status `1`.
+
+Integrate the checked-out branch into another branch of the same delivery pipeline, working on the target in its own worktree.
 
 The branch checked out in the current worktree is the source. The target is the branch the work lands on. The strategy depends on what kind of branch each one is:
 
