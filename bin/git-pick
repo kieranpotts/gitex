@@ -2,10 +2,40 @@
 set -eu
 
 #
-# git-pick - Shortcut for `git cherry-pick`. Options are forwarded.
+# git-pick - Shortcut for `git cherry-pick`. Pick one or more commits onto the
+# current branch. Parameters are forwarded to `git cherry-pick`.
+#
+# Every argument except `--no-color` and `--help` is forwarded unchanged to
+# `git cherry-pick`, so that its options, such as `-x`, `-n`, and `-m <parent>`,
+# and its ranges of commits, such as `main..feature`, can all be used. Git's
+# own output is shown, without its advice on continuing a cherry-pick,
+# followed by GitEx's summary.
+#
+# The working tree must have no staged or working changes to tracked files, so
+# that the picked changes are not mixed in with other work, and so that the
+# previous state can be restored exactly. Untracked files are kept. If a pick
+# causes conflicts, or fails for any other reason, the whole cherry-pick is
+# aborted, the conflicting files are listed, and nothing is changed. Commits
+# that were picked before the failure are undone too.
+#
+# If the only commit given has no changes to pick, because its changes are
+# already in `HEAD`, then there is nothing to do, and the command succeeds
+# without changing anything.
+#
+# The command fails if the current branch has no commits yet, or if a merge,
+# rebase, cherry-pick, or revert is in progress. A detached `HEAD` is allowed.
+#
+# The sequencer options `--continue`, `--skip`, `--abort`, and `--quit` are
+# forwarded as they are, without any of the checks above, to manage a
+# cherry-pick that was started with `git cherry-pick`.
 #
 # Usage:
-#   $ git pick [...] [--no-color]
+#   $ git pick <commit>... [<option>...] [--no-color]
+#   $ git pick (--continue | --skip | --abort | --quit) [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -13,41 +43,278 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
-main() {
-  unexpected=""
-  has_unexpected=false
+_print_help() {
+  cat <<EOF
+Usage: git pick <commit>... [<option>...] [--no-color]
+       git pick (--continue | --skip | --abort | --quit) [--no-color]
 
-  while [ $# -gt 0 ]; do
-    case "$1" in
+Pick one or more commits onto the current branch, with 'git cherry-pick'.
+Every option other than --no-color and --help is forwarded to
+'git cherry-pick'. The working tree must be clean. If a pick causes
+conflicts, the whole cherry-pick is aborted, and nothing is changed.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git pick a1b2c3d
+  $ git pick -x a1b2c3d e4f5a6b
+  $ git pick main..feature/login
+EOF
+}
+
+# Print the name of the operation in progress, if any, that a cherry-pick
+# would interfere with. Print nothing if none is in progress. A sequence of
+# cherry-picks or reverts that has stopped keeps its state in the `sequencer`
+# directory, even after the commit it stopped at has been committed.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  elif [ -d "$(git rev-parse --git-path sequencer)" ]; then
+    printf '%s\n' "cherry-pick"
+  fi
+  return 0
+}
+
+# Undo a failed cherry-pick. Abort it, if it is still in progress, which also
+# undoes any commits that it had already made. Then reset to the previous
+# `HEAD`, in case the cherry-pick left no state to abort, eg. with `-n`. There
+# were no changes to tracked files beforehand, so this loses nothing, and it
+# keeps untracked files.
+_restore() {
+  if [ -n "$(_operation_in_progress)" ] \
+    && ! git cherry-pick --abort >/dev/null 2>&1; then
+    return 1
+  fi
+  if ! git reset --quiet --merge "${old_head}" >/dev/null 2>&1; then
+    return 1
+  fi
+  if [ -n "$(_operation_in_progress)" ] \
+    || [ "$(git rev-parse --verify --quiet HEAD 2>/dev/null)" != "${old_head}" ]; then
+    return 1
+  fi
+  return 0
+}
+
+# Print the output of a failed Git command to stderr, without Git's hints,
+# which advise on continuing a cherry-pick that has since been aborted.
+# Usage: _print_git_errors "<output>"
+_print_git_errors() {
+  if [ -n "$1" ]; then
+    printf '%s\n' "$1" | grep -v '^hint:' >&2 || true
+  fi
+  return 0
+}
+
+main() {
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  # Every other argument is kept, in order, in the positional parameters, to
+  # be forwarded to `git cherry-pick`. Each argument is shifted off the front
+  # and, unless it is GitEx's own, appended to the back.
+  help=false
+  sequencer_action=""
+  edit=false
+  arg_count=$#
+
+  while [ "${arg_count}" -gt 0 ]; do
+    arg="$1"
+    shift
+    arg_count=$((arg_count - 1))
+    case "${arg}" in
       --no-color)
         disable_color
         ;;
-      *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+      -h|--help)
+        help=true
+        ;;
+      --continue|--skip|--abort|--quit)
+        if [ -z "${sequencer_action}" ]; then
+          sequencer_action="${arg}"
         fi
+        set -- "$@" "${arg}"
+        ;;
+      --edit|-[!-]*e*)
+        # `-e` may be bundled with other short options, eg. `-xe`.
+        edit=true
+        set -- "$@" "${arg}"
+        ;;
+      *)
+        set -- "$@" "${arg}"
         ;;
     esac
-    shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-pick accepts no arguments other than --no-color."
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ $# -eq 0 ]; then
+    print_error "No commits given to pick."
+    print_hint "Try 'git pick --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  # Bash-compatible code, with string indexing that allows additional options
-  # to be passed on to the `git cherry-pick` command.
-  #git cherry-pick ${@:1}
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git pick' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  # POSIX-compatible code, without string indexing. This code only passes the
-  # first option to the `git cherry-pick` command.
-  git cherry-pick "${1}"
+  # The sequencer options manage a cherry-pick that is already in progress,
+  # so they are forwarded without any other checks. Git's output is not
+  # captured, because `--continue` may open an editor.
+  if [ -n "${sequencer_action}" ]; then
+    if ! git cherry-pick "$@"; then
+      print_error "Failed to run 'git cherry-pick ${sequencer_action}'."
+      print_hint "Run 'git status' to see the state of the cherry-pick."
+      return 1
+    fi
+    return 0
+  fi
 
+  # A cherry-pick now would interfere with the operation in progress, and
+  # aborting a failed pick would abort that operation too.
+  operation="$(_operation_in_progress)"
+  if [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish the ${operation}, or abort it with 'git ${operation} --abort', then try again."
+    return 1
+  fi
+
+  # Name the branch in messages, or the detached HEAD. Strip the prefix by
+  # hand, rather than with `--short`, which would print `heads/<branch>` if a
+  # tag had the same name as the branch.
+  if head_ref="$(git symbolic-ref --quiet HEAD 2>/dev/null)"; then
+    current="'${head_ref#refs/heads/}'"
+  else
+    current="the detached HEAD"
+  fi
+
+  if ! old_head="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)"; then
+    print_error "Branch ${current} has no commits to pick onto."
+    print_hint "Make a first commit, then try again."
+    return 1
+  fi
+
+  # The picked changes must not be mixed in with other changes, and a failed
+  # pick must be undone without losing anything. So there must be no staged
+  # or working changes to tracked files.
+  if ! git diff --cached --quiet 2>/dev/null || ! git diff --quiet 2>/dev/null; then
+    print_error "There are uncommitted changes in the working tree."
+    print_hint "Commit or stash them first, then try again."
+    return 1
+  fi
+
+  # Pick the commits. Git's output is captured, because its advice on
+  # continuing the cherry-pick does not apply once it has been aborted. It is
+  # shown afterwards. With `--edit`, Git opens an editor, which needs the
+  # terminal, so only Git's stderr is captured, and its stdout is passed
+  # through on file descriptor 3. The user's locale is kept, rather than
+  # forcing English, for the same reason.
+  pick_status=0
+  exec 3>&1
+  if [ "${edit}" = true ]; then
+    pick_output="$(git cherry-pick "$@" 2>&1 1>&3 3>&-)" || pick_status=$?
+  else
+    pick_output="$(git cherry-pick "$@" 2>&1 3>&-)" || pick_status=$?
+  fi
+  exec 3>&-
+
+  if [ "${pick_status}" -eq 0 ]; then
+    if [ -n "${pick_output}" ]; then
+      printf '%s\n' "${pick_output}"
+    fi
+
+    commit_count="$(git rev-list --count "${old_head}..HEAD")"
+    if [ "${commit_count}" -eq 1 ]; then
+      print_success "Picked 1 commit onto ${current}."
+    elif [ "${commit_count}" -gt 1 ]; then
+      print_success "Picked ${commit_count} commits onto ${current}."
+    elif ! git diff --cached --quiet 2>/dev/null; then
+      print_success "Picked the changes onto ${current}."
+      print_info "The changes are staged, but not committed. Run 'git commit' to commit them, or 'git reset --merge' to undo the pick."
+    else
+      print_info "Nothing to pick. The changes are already in ${current}."
+    fi
+    return 0
+  fi
+
+  conflicts="$(git diff --name-only --diff-filter=U 2>/dev/null || true)"
+  stopped_at="$(git rev-parse -q --verify CHERRY_PICK_HEAD 2>/dev/null || true)"
+  if [ -n "${stopped_at}" ]; then
+    stopped_at="$(git rev-parse --short "${stopped_at}")"
+  fi
+
+  # Git stops at a commit with no changes of its own to pick, eg. because its
+  # changes are already in HEAD. If that is the only commit given, there is
+  # nothing to do. A sequence of commits keeps its state in the `sequencer`
+  # directory.
+  emptied=false
+  only_commit=false
+  if [ -z "${conflicts}" ] && [ -n "${stopped_at}" ] \
+    && git diff --cached --quiet HEAD 2>/dev/null; then
+    emptied=true
+    if [ "$(git rev-parse --verify --quiet HEAD 2>/dev/null)" = "${old_head}" ] \
+      && [ ! -d "$(git rev-parse --git-path sequencer)" ]; then
+      only_commit=true
+    fi
+  fi
+
+  if ! _restore; then
+    _print_git_errors "${pick_output}"
+    print_error "Failed to pick onto ${current}, and to restore the previous state."
+    print_hint "Run 'git cherry-pick --abort' if a cherry-pick is in progress, then run 'git reset --merge $(git rev-parse --short "${old_head}")'."
+    return 1
+  fi
+
+  if [ "${only_commit}" = true ]; then
+    print_info "Nothing to pick. The changes in commit ${stopped_at} are already in ${current}."
+    return 0
+  fi
+
+  if [ "${emptied}" = true ]; then
+    print_error "Commit ${stopped_at} has no changes to pick onto ${current}."
+    print_hint "Nothing was changed. Leave the commit out, or pass --keep-redundant-commits to pick it as an empty commit."
+    return 1
+  fi
+
+  _print_git_errors "${pick_output}"
+  if [ -n "${conflicts}" ]; then
+    if [ -n "${stopped_at}" ]; then
+      print_error "Picking commit ${stopped_at} onto ${current} causes conflicts."
+    else
+      print_error "Picking onto ${current} causes conflicts."
+    fi
+    printf '%s\n' "${conflicts}" | while IFS= read -r conflict; do
+      printf '  %s\n' "${conflict}" >&2
+    done
+    print_hint "Nothing was changed. To resolve the conflicts by hand, run 'git cherry-pick' with the same arguments."
+    return 1
+  fi
+
+  print_error "Failed to pick onto ${current}."
+  print_hint "Nothing was changed."
+  return 1
 }
 
 main "$@"

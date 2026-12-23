@@ -84,7 +84,7 @@ each command.
 ## Merging
 - [x] `git ff`
 - [ ] `git squash`
-- [ ] `git pick`
+- [x] `git pick`
 
 ## Pushing and pulling
 - [x] `git down`
