@@ -2,20 +2,36 @@
 set -eu
 
 #
-# git-discard - Discard working changes to one or more files. Changes
-# made will be lost indefinitely.
+# git-discard - Discard the working changes to one or more files. The changes
+# are lost permanently.
 #
-# This is equivalent of the undo operation in VS Code's built-in Git GUI.
+# This is the equivalent of the "Discard Changes" operation in VS Code's
+# built-in Git GUI, for tracked files. Each file at the given paths is restored
+# to its staged version, if it has one, or else to its version in the last
+# commit, as for `git checkout -- <path>`. Staged changes are kept. Untracked
+# files and ignored files are never touched, not even inside a named directory,
+# so new files are not deleted.
 #
-# Multiple file paths may be inputted, but additional options are not accepted
-# (they are disabled by the double hyphen `--` which marks the start of the
-# file list).
+# The files with working changes are listed, and the user is asked to confirm
+# before anything is discarded. Any answer other than yes aborts the command,
+# without changing anything.
 #
-# This is a destructive operation. If you accidentally discard working
-# changes, they cannot be retrieved.
+# Each path is relative to the current directory, and it may be a file, a
+# directory, or a glob pattern. Every path must match at least one tracked
+# file, so that a typing mistake is reported rather than silently ignored.
+#
+# This is a destructive operation. Discarded changes were never committed, so
+# they cannot be recovered with `git reflog`. See also `git unstage`, which
+# removes changes from the index but keeps them in the working tree, and
+# `git undo`, which discards all staged and working changes but keeps a
+# save-point commit from which they can be restored.
 #
 # Usage:
 #   $ git discard <path>... [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -23,51 +39,159 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
-main() {
-  unexpected=""
-  has_unexpected=false
+_print_help() {
+  cat <<EOF
+Usage: git discard <path>... [--no-color]
 
-  while [ $# -gt 0 ]; do
-    case "$1" in
+Discard the working changes to the tracked files at the given paths,
+restoring each file to its staged version, or else to its version in the
+last commit. Staged changes, untracked files, and ignored files are kept.
+The files are listed, and you are asked to confirm, before anything is
+discarded. Discarded changes cannot be recovered.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git discard README.md
+  $ git discard src docs/index.md
+  $ git discard '*.css'
+EOF
+}
+
+main() {
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error. Each
+  # argument is shifted off the front of the positional parameters, and each
+  # path is appended back to the end, so that only the paths remain once the
+  # loop ends.
+  has_path=false
+  help=false
+  usage_error=""
+
+  for argument do
+    shift
+    case "${argument}" in
       --no-color)
         disable_color
         ;;
-      *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '${argument}'."
         fi
         ;;
+      '')
+        if [ -z "${usage_error}" ]; then
+          usage_error="Path cannot be empty."
+        fi
+        ;;
+      *)
+        set -- "$@" "${argument}"
+        has_path=true
+        ;;
     esac
-    shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-discard accepts no arguments other than --no-color."
+  # At least one path is required, so that the whole working tree is never
+  # discarded by accident.
+  if [ "${has_path}" = false ] && [ -z "${usage_error}" ]; then
+    usage_error="At least one path is required."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git discard --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  git checkout -- "$@"
-
-  # TODO: Use same SAVEPOINT strategy as for `git undo`?
-
-  if [ -z "${1}" ]; then
-    print_error "At least one file path is required."
-    exit 1
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
 
-  # Bash-compatible code, with string indexing that allows additional options
-  # to be passed on to the `git checkout` command. This allows multiple files
-  # to be inputted in a single command.
-  #git checkout -q -- ${@:1}
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git discard' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  # POSIX-compatible code, without string indexing. This code only passes the
-  # first option to the `git checkout` command, which means only one file
-  # can be processed at a time.
-  git checkout -q -- "${1}"
+  # Every path must match at least one tracked file. Git's own error names
+  # each path that does not, and is passed through to the user.
+  if ! git ls-files --error-unmatch -- "$@" >/dev/null; then
+    print_error "Every path must match at least one tracked file."
+    print_hint "Untracked files are never discarded. Delete them yourself if they are not wanted."
+    return 1
+  fi
+
+  # Git cannot restore a file with unresolved merge conflicts from the index.
+  if [ -n "$(git ls-files --unmerged -- "$@")" ]; then
+    print_error "Cannot discard the changes to files with merge conflicts."
+    print_hint "Resolve the conflicts first, or run 'git merge --abort' to abort the merge."
+    return 1
+  fi
+
+  # List the files whose working tree version differs from the index. The
+  # names are relative to the root of the repository.
+  if ! changed_files="$(git diff --name-only --no-color -- "$@")"; then
+    print_error "Failed to list the files with working changes."
+    return 1
+  fi
+
+  if [ -z "${changed_files}" ]; then
+    print_info "No working changes to discard."
+    return 0
+  fi
+
+  count=0
+  while IFS= read -r changed_file; do
+    count=$((count + 1))
+    printf '  %s\n' "${changed_file}"
+  done <<EOF
+${changed_files}
+EOF
+
+  if [ "${count}" = 1 ]; then
+    files="1 file"
+  else
+    files="${count} files"
+  fi
+
+  print_warning "The working changes to ${files} will be lost permanently."
+  print_hint "Staged changes, untracked files, and ignored files are kept."
+  print_prompt "Discard the working changes to ${files}? [y/N]"
+  answer=""
+  read -r answer || true
+
+  case "${answer}" in
+    y|Y|yes|Yes|YES) ;;
+    *)
+      print_info "Aborted. Nothing was changed."
+      return 1
+      ;;
+  esac
+
+  # Restore the files from the index, which holds the staged version of each
+  # file, or else its version in the last commit.
+  if ! git checkout --quiet -- "$@"; then
+    print_error "Failed to discard the working changes."
+    return 1
+  fi
+
+  print_success "Discarded the working changes to ${files}."
 }
 
 main "$@"
