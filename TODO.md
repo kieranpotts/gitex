@@ -112,7 +112,7 @@ each command.
 - [x] `git contrib`
 
 ## Configuration
-- [ ] `git configure`
+- [x] `git configure`
 - [x] `git whoami`
 
 ## Pipeline workflow

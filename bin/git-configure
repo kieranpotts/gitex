@@ -2,7 +2,10 @@
 set -eu
 
 #
-# git-configure - Open `~/.gitconfig` in your default text editor.
+# git-configure - Open your global Git configuration in Git's editor.
+#
+# Let Git select the file and editor, including any environment overrides.
+# This command works both inside and outside a Git repository.
 #
 # Usage:
 #   $ git configure [--no-color]
@@ -38,9 +41,11 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  git config --global --edit
+  if ! git config --global --edit; then
+    print_hint "Check your Git editor and the permissions on your global configuration file."
+    return 1
+  fi
+  return 0
 }
 
 main "$@"
