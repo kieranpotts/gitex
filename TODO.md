@@ -48,7 +48,7 @@ each command.
 - [x] `git backup`
 
 ## Tagging
-- [ ] `git tags`
+- [x] `git tags`
 - [ ] `git versions`
 
 ## Staging

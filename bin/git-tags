@@ -4,6 +4,16 @@ set -eu
 #
 # git-tags - List all tags, sorted by commit date.
 #
+# This is an alternative to `git tag`. The tags of the most recent commits are
+# at the top of the list. Each tag is shown with the relative date of the
+# commit that it points to, and tags of commits made at the same time are
+# listed in alphabetical order.
+#
+# An annotated tag is dated by the commit that it points to, not by the date
+# that the tag was created. A tag that does not point directly to a commit,
+# such as an annotated tag of another tag, is dated by the date that it was
+# created instead, if it has one.
+#
 # Use `git download` to download all tags, as well as branches, from the
 # upstream repository.
 #
@@ -15,6 +25,14 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+
+# The format of a tag's date, for `git for-each-ref`. The date of the commit
+# that an annotated tag points to, else the date that the tag object or commit
+# was created, given in the format named by the argument, eg. `relative`.
+_tag_date() {
+  printf '%s' "%(if)%(*committerdate)%(then)%(*committerdate:$1)%(else)%(creatordate:$1)%(end)"
+  return 0
+}
 
 main() {
   unexpected=""
@@ -41,9 +59,54 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git tag --list --sort=committerdate
+  # List the name and date of each tag, separated by a tab. A tag name cannot
+  # contain a tab.
+  columns="$(git for-each-ref \
+    --format="%(refname:lstrip=2)%09$(_tag_date relative)" \
+    refs/tags/)"
+
+  # There is nothing to list in a repository with no tags.
+  if [ -z "${columns}" ]; then
+    return 0
+  fi
+
+  # Find the width of the widest date, so that the tag names line up. The
+  # width is counted in bytes, which is never less than the width on screen,
+  # so that the names line up whatever the characters and the shell.
+  date_width="$(printf '%s\n' "${columns}" | LC_ALL=C awk -F '\t' '
+    length($2) > date_width { date_width = length($2) }
+    END { print date_width + 0 }
+  ')"
+
+  # Git colors the output itself, by the same rules as the GitEx messages.
+  if color_enabled 1; then
+    color_mode=always
+  else
+    color_mode=never
+  fi
+
+  # Git cannot sort by a date that is taken from the tag object for some tags
+  # and from the commit for others. So each line is prefixed with the date as a
+  # timestamp, and the tag name, as the keys for sorting.
+  listing="$(git for-each-ref \
+    --color="${color_mode}" \
+    --format="$(_tag_date unix)%09%(refname:lstrip=2)%09%(color:green)%(align:${date_width})$(_tag_date relative)%(end)%(color:reset)  %(refname:lstrip=2)" \
+    refs/tags/)"
+
+  # Sort by date, newest first, then by name, and drop the sort keys. A tag
+  # with no date sorts last.
+  tab="$(printf '\t')"
+  printf '%s\n' "${listing}" \
+    | LC_ALL=C sort -t "${tab}" -k1,1nr -k2,2 \
+    | cut -f 3-
+
+  return 0
 }
 
 main "$@"
