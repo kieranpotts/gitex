@@ -2,79 +2,414 @@
 set -eu
 
 #
-# git-up - Push new commits up to the tracked upstream branch, else
-# to a new branch of the same name if tracking is not established.
+# git-up - Push the current branch's new commits up to its upstream branch,
+# else to a new branch of the same name on the default remote, which is then
+# tracked.
 #
-# Pushes tags and sets up tracking, too. Add the `--force` option to
-# remove commits from the upstream branch that do not exist in the
-# local branch – unless those commits were introduced by someone else.
+# The remote is fetched first, with `--prune`, so that the command knows the
+# state of the upstream branch. If the upstream branch has commits that are
+# not in the current branch, nothing is pushed: if the current branch is only
+# behind, there is nothing to push; if the two have diverged, the command
+# fails. Annotated tags that point to the pushed commits are pushed too, with
+# `--follow-tags`.
 #
-# The `--force` flag should never be used against shared branches. The similar
-# `--force-with-lease` option is a little bit safer – it _partially_ protects
-# against destructive pushes. What it does is check that the downstream
-# branch has all the commits that exist in the upstream one, and therefore
-# we can be more confident that we will not overwrite work that other people
-# have committed there. But it is not a perfect failsafe. For example,
-# `--force-with-lease` will delete upstream commits when the downstream
-# repository has been updated with `git fetch` and not a subsequent `git merge`
-# (or a `git pull`, which combines both operations). See the following
-# Atlassian article for more background to the dangers of force pushing:
-# - https://blog.developer.atlassian.com/force-with-lease/
+# The upstream branch is pushed to whatever its name, and whichever remote it
+# is on. If the current branch tracks no upstream branch, it is pushed to the
+# branch of the same name on the default remote, and set to track it. The
+# default remote is named by the `GITEX_DEFAULT_REMOTE_NAME` environment
+# variable, and is "origin" if that is not set.
 #
-# See also the `git down` alias, with mirrors this one, and `git sync`,
-# which combines the two into a single operation.
+# The `--force` option overwrites the upstream branch, removing any commits
+# from it that are not in the current branch, eg. after commits that were
+# already pushed have been amended or rebased. It uses
+# `--force-with-lease --force-if-includes`, so that the push is refused if the
+# upstream branch has commits that the current branch never had, which
+# someone else has probably pushed. The fetch updates the remote-tracking
+# branch, which disarms `--force-with-lease` on its own. `--force-if-includes`
+# restores the protection, by checking that the upstream branch's tip is in
+# the current branch's reflog. It needs Git 2.30 or later. Tags are never
+# force-pushed.
+#
+# The command fails if `HEAD` is detached, if the current branch has no commits
+# yet, or if a merge, rebase, cherry-pick, or revert is in progress. It also
+# fails if the upstream branch no longer exists, if the branch tracks a local
+# branch, or if the fetch or the push fails.
+#
+# See also the `git down` alias, which mirrors this one, and `git sync`, which
+# combines the two into a single operation.
 #
 # Usage:
 #   $ git up [--force] [--no-color]
+#
+# Options:
+#   --force     Overwrite the upstream branch, with a lease
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
 # Acknowledgments
 #   - https://pbassiner.github.io/blog/git_aliases_to_the_rescue.html
+#   - https://blog.developer.atlassian.com/force-with-lease/
 #
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git up [--force] [--no-color]
+
+Push the new commits of the current branch to its upstream branch, together
+with any annotated tags that point to them. If the branch tracks no upstream
+branch, push it to the branch of the same name on the default remote, and
+track that branch. Nothing is pushed if the upstream branch has commits that
+are not in the current branch, unless --force is given.
+
+Options:
+  --force     Overwrite the upstream branch, removing commits that are not in
+              the current branch, with 'git push --force-with-lease
+              --force-if-includes'. Commits that the current branch never had
+              are never removed.
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Environment:
+  GITEX_DEFAULT_REMOTE_NAME  The default remote. Defaults to 'origin'.
+
+Examples:
+  $ git up
+  $ git up --force
+  $ GITEX_DEFAULT_REMOTE_NAME=upstream git up
+EOF
+}
+
+# Print the name of the operation in progress, if any, that would leave the
+# branch half-finished. Print nothing if none is in progress.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  fi
+  return 0
+}
+
+# Fetch from the given remote, pruning deleted branches. Git's own error
+# messages are passed through.
+# Usage: _fetch "<remote>"
+_fetch() {
+  if ! git fetch --quiet --prune "$1"; then
+    print_error "Failed to fetch from remote '$1'."
+    print_hint "Nothing was pushed. Check the remote's URL with 'git remote -v'."
+    return 1
+  fi
+  return 0
+}
+
+# Print "1 <noun>" or "<count> <noun>s".
+# Usage: _count "<count>" "<noun>"
+_count() {
+  if [ "$1" -eq 1 ]; then
+    printf '%s %s\n' "$1" "$2"
+  else
+    printf '%s %ss\n' "$1" "$2"
+  fi
+  return 0
+}
+
+# Read the output of `git push --porcelain`, merged with its stderr. Collect
+# the names of the pushed tags in `pushed_tags`, and the summary of the first
+# rejected ref in `rejection`. Pass Git's other messages, such as those from
+# the remote, through to stderr, leaving out the lines that only repeat what
+# this script reports itself.
+# Usage: _read_push_output "<output>"
+_read_push_output() {
+  pushed_tags=""
+  tag_count=0
+  rejection=""
+  push_tab="$(printf '\t')"
+
+  while IFS= read -r push_line; do
+    case "${push_line}" in
+      "" | "To "* | Done | "Everything up-to-date" | "hint:"* \
+        | "error: failed to push some refs to "* \
+        | "branch '"*"' set up to track '"*)
+        ;;
+      ?"${push_tab}"*)
+        push_flag="${push_line%"${push_line#?}"}"
+        push_rest="${push_line#??}"
+        push_refs="${push_rest%%"${push_tab}"*}"
+        push_summary="${push_rest#*"${push_tab}"}"
+        push_destination="${push_refs#*:}"
+        if [ "${push_flag}" = "*" ]; then
+          case "${push_destination}" in
+            refs/tags/*)
+              tag_count=$((tag_count + 1))
+              if [ -z "${pushed_tags}" ]; then
+                pushed_tags="${push_destination#refs/tags/}"
+              else
+                pushed_tags="${pushed_tags}, ${push_destination#refs/tags/}"
+              fi
+              ;;
+          esac
+        elif [ "${push_flag}" = "!" ] && [ -z "${rejection}" ]; then
+          rejection="${push_summary}"
+        fi
+        ;;
+      *)
+        printf '%s\n' "${push_line}" >&2
+        ;;
+    esac
+  done <<EOF
+$1
+EOF
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  force=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
+      --force)
+        force=true
+        ;;
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-up accepts no arguments other than --no-color."
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git up --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  # Get tracked upstream branch.
-  upstreamBranch=$(git rev-parse --abbrev-ref --symbolic-full-name "@{upstream}")
-
-  # Check if the upstream branch is already set.
-  if [ -n "${upstreamBranch}" ]; then
-    git push --follow-tags
-  else
-    git push --set-upstream origin HEAD --follow-tags
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
 
-  # Force:
-  git push --set-upstream origin HEAD --follow-tags --force-with-lease
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git up' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
+
+  # The branch would be pushed half-way through the operation in progress.
+  operation="$(_operation_in_progress)"
+  if [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish the ${operation}, or abort it with 'git ${operation} --abort', then try again."
+    return 1
+  fi
+
+  # A branch must be checked out. Strip the prefix by hand, rather than with
+  # `--short`, which would print `heads/<branch>` if a tag had the same name as
+  # the branch.
+  if ! head_ref="$(git symbolic-ref --quiet HEAD 2>/dev/null)"; then
+    print_error "HEAD is detached, so no branch is checked out."
+    print_hint "Switch to the branch to push, eg. 'git switch main'."
+    return 1
+  fi
+  current="${head_ref#refs/heads/}"
+
+  if ! head_commit="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)"; then
+    print_error "Branch '${current}' has no commits yet."
+    print_hint "Commit something first, eg. with 'git commit'."
+    return 1
+  fi
+
+  # Find the upstream branch. Git names its remote-tracking branch even if the
+  # branch has since been deleted from the remote. A remote of "." means that
+  # the upstream branch is a local branch, which cannot be pushed to.
+  upstream_remote="$(git config --get "branch.${current}.remote" 2>/dev/null || true)"
+  upstream_merge="$(git config --get "branch.${current}.merge" 2>/dev/null || true)"
+  upstream_ref="$(git for-each-ref --format='%(upstream)' "${head_ref}" 2>/dev/null || true)"
+  upstream_name="$(git for-each-ref --format='%(upstream:short)' "${head_ref}" 2>/dev/null || true)"
+  default_remote="${GITEX_DEFAULT_REMOTE_NAME:-origin}"
+  set_upstream=false
+
+  if [ -n "${upstream_ref}" ] && [ "${upstream_remote}" = . ]; then
+    print_error "Branch '${current}' tracks the local branch '${upstream_name}', so there is no remote to push to."
+    print_hint "Push it to a remote, and track that instead, with 'git push --set-upstream ${default_remote} ${current}'."
+    return 1
+  elif [ -n "${upstream_ref}" ]; then
+    remote="${upstream_remote}"
+    target_ref="${upstream_merge}"
+    if ! _fetch "${remote}"; then
+      return 1
+    fi
+
+    if ! upstream_commit="$(git rev-parse -q --verify "${upstream_ref}^{commit}" 2>/dev/null)"; then
+      print_error "The upstream branch '${upstream_name}' no longer exists."
+      print_hint "To push the branch again, run 'git push ${remote} HEAD:${target_ref#refs/heads/}'. Or stop tracking it with 'git branch --unset-upstream'."
+      return 1
+    fi
+  elif [ -n "${upstream_merge}" ]; then
+    print_error "Cannot find the remote-tracking branch of the upstream branch of '${current}'."
+    print_hint "Run 'git push' instead."
+    return 1
+  else
+
+    # Fall back on the branch of the same name on the default remote, and
+    # track it once it has been pushed.
+    remote="${default_remote}"
+    if ! git remote get-url "${remote}" >/dev/null 2>&1; then
+      print_error "Branch '${current}' has no upstream branch, and there is no remote '${remote}'."
+      print_hint "Add the remote with 'git remote add ${remote} <url>', or push to another remote with 'git push --set-upstream <remote> ${current}'."
+      return 1
+    fi
+
+    if ! _fetch "${remote}"; then
+      return 1
+    fi
+
+    target_ref="${head_ref}"
+    upstream_ref="refs/remotes/${remote}/${current}"
+    upstream_name="${remote}/${current}"
+    upstream_commit="$(git rev-parse -q --verify "${upstream_ref}^{commit}" 2>/dev/null || true)"
+    set_upstream=true
+    print_info "Branch '${current}' has no upstream branch, so pushing to '${upstream_name}'."
+  fi
+
+  # Nothing can be pushed without --force if the upstream branch has commits
+  # that are not in the current branch.
+  if [ -n "${upstream_commit}" ] && [ "${force}" = false ] \
+    && ! git merge-base --is-ancestor "${upstream_commit}" "${head_commit}"; then
+    if git merge-base --is-ancestor "${head_commit}" "${upstream_commit}"; then
+      behind_count="$(git rev-list --count "${head_commit}..${upstream_commit}")"
+      print_info "Nothing to push. Branch '${current}' is $(_count "${behind_count}" commit) behind '${upstream_name}'."
+      print_hint "Run 'git pull --rebase' to pull the new commits."
+      return 0
+    fi
+    print_error "Branch '${current}' and '${upstream_name}' have diverged."
+    print_hint "Nothing was pushed. Run 'git pull --rebase' to rebase onto '${upstream_name}', then try again. If you rewrote commits that were already pushed, run 'git up --force' instead."
+    return 1
+  fi
+
+  # Count the commits that a new remote branch adds to the remote, before the
+  # push adds them to its remote-tracking branches.
+  if [ -z "${upstream_commit}" ]; then
+    new_count="$(git rev-list --count "${head_commit}" --not --remotes="${remote}")"
+  fi
+
+  # Push the full ref names, so that a tag with the same name as the branch
+  # cannot be pushed instead, and so that the push does not depend on the
+  # `push.default` setting. The lease of --force covers the branch alone, so
+  # that tags are never forced. Git's output is captured, in English, so that
+  # the pushed tags and any rejection can be read from it.
+  set -- --porcelain --follow-tags
+  if [ "${force}" = true ]; then
+    set -- "$@" "--force-with-lease=${target_ref}" --force-if-includes
+  fi
+  if [ "${set_upstream}" = true ]; then
+    set -- "$@" --set-upstream
+  fi
+
+  push_status=0
+  push_output="$(LC_ALL=C git push "$@" "${remote}" "${head_ref}:${target_ref}" 2>&1)" \
+    || push_status=$?
+  _read_push_output "${push_output}"
+
+  if [ "${push_status}" -ne 0 ]; then
+    case "${rejection}" in
+      *"(remote ref updated since checkout)"*)
+        print_error "Refusing to force-push, because '${upstream_name}' has commits that were never in '${current}'."
+        print_hint "Someone else may have pushed them. Run 'git pull --rebase' to keep them, then try again."
+        ;;
+      *"("*")"*)
+        rejection_reason="${rejection#*(}"
+        print_error "Failed to push '${current}' to '${upstream_name}' (${rejection_reason%%)*})."
+        print_hint "Run 'git fetch' to see the new state of '${upstream_name}', then try again."
+        ;;
+      *)
+        print_error "Failed to push '${current}' to '${upstream_name}'."
+        print_hint "Check that you can push to remote '${remote}', with 'git remote -v'."
+        ;;
+    esac
+    return 1
+  fi
+
+  # Report what was pushed, which is known from the state of the upstream
+  # branch before the push.
+  short_head="$(git rev-parse --short "${head_commit}")"
+  if [ -z "${upstream_commit}" ]; then
+    if [ "${new_count}" -gt 0 ]; then
+      print_success "Pushed $(_count "${new_count}" commit) from '${current}' to new branch '${upstream_name}' (${short_head})."
+    else
+      print_success "Pushed '${current}' to new branch '${upstream_name}' (${short_head})."
+    fi
+  elif [ "${upstream_commit}" = "${head_commit}" ]; then
+    if [ "${tag_count}" -eq 0 ]; then
+      print_info "Already up to date. Branch '${current}' has no new commits to push to '${upstream_name}'."
+    fi
+  elif git merge-base --is-ancestor "${upstream_commit}" "${head_commit}"; then
+    pushed_count="$(git rev-list --count "${upstream_commit}..${head_commit}")"
+    print_success "Pushed $(_count "${pushed_count}" commit) from '${current}' to '${upstream_name}' ($(git rev-parse --short "${upstream_commit}")..${short_head})."
+  else
+    pushed_count="$(git rev-list --count "${upstream_commit}..${head_commit}")"
+    removed_count="$(git rev-list --count "${head_commit}..${upstream_commit}")"
+    range="$(git rev-parse --short "${upstream_commit}")...${short_head}"
+    if [ "${pushed_count}" -gt 0 ]; then
+      print_success "Force-pushed $(_count "${pushed_count}" commit) from '${current}' to '${upstream_name}' (${range})."
+    else
+      print_success "Force-pushed '${current}' to '${upstream_name}' (${range})."
+    fi
+    if [ "${removed_count}" -eq 1 ]; then
+      print_info "1 commit was removed from '${upstream_name}'."
+    else
+      print_info "${removed_count} commits were removed from '${upstream_name}'."
+    fi
+  fi
+
+  if [ "${tag_count}" -gt 0 ]; then
+    if [ -n "${upstream_commit}" ] && [ "${upstream_commit}" = "${head_commit}" ]; then
+      print_success "Pushed $(_count "${tag_count}" tag) to '${remote}': ${pushed_tags}."
+    else
+      print_info "Pushed $(_count "${tag_count}" tag) to '${remote}': ${pushed_tags}."
+    fi
+  fi
+
+  if [ "${set_upstream}" = true ]; then
+    print_info "Branch '${current}' now tracks '${upstream_name}'."
+  fi
+  return 0
 }
 
 main "$@"
