@@ -71,7 +71,7 @@ each command.
 ## Redoing commits
 - [x] `git amend`
 - [x] `git unamend`
-- [ ] `git reword`
+- [x] `git reword`
 - [x] `git fixup`
 
 ## Undoing changes

@@ -2,19 +2,32 @@
 set -eu
 
 #
-# git-reword - Change the message of the most recent commit or an
-# earlier specified commit. Anything staged will get added to the
-# newly recreated commit, too.
+# git-reword - Change the message of the last commit, or of an earlier
+# specified commit in the checked-out history.
 #
-# Anything in the staging index plus working changes (including new as-yet
-# untracked files) are temporarily stashed, and the changes returned to
-# the working tree (not the staging index) after the reword operation.
+# If a message is given with `--message`, then it is used as the new commit
+# message. Otherwise, the user is prompted to enter a one-line message.
 #
-# This operation changes the hashes of one or more commits, so the change
-# may need to be force-pushed into the remotes that have the existing commits.
+# Only the message is changed. Staged changes are not added to the commit, and
+# the staging index and the working tree are left exactly as they are. So a
+# commit can be reworded even when there are changes in the working tree, or
+# while changes are staged for the next commit.
+#
+# The reworded commit, and every later commit in the checked-out history, is
+# recreated with the same content, parents, and author. Merge commits are kept
+# as merge commits. Because only messages change, the recreated commits are
+# made directly from their original trees, without checking anything out and
+# without the risk of conflicts. Git's commit hooks are not run. The commit
+# hashes change, so commits that have already been pushed will need to be
+# force-pushed.
 #
 # Usage:
-#   $ git reword [<ref>] [--no-color]
+#   $ git reword [<ref>] [--message <msg>] [--no-color]
+#
+# Options:
+#   -m, --message <msg>  Use the given message, rather than prompting for one
+#   --no-color           Disable colored output
+#   -h, --help           Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -22,52 +35,334 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git reword [<ref>] [--message <msg>] [--no-color]
+
+Change the message of the last commit, or of an earlier commit in the
+checked-out history. If no message is given, prompt for one. Staged and
+unstaged changes are left as they are, and are not added to the commit.
+
+The reworded commit and every later commit are recreated, so their hashes
+change. Commits that have already been pushed will need to be force-pushed.
+
+Options:
+  --message, -m <msg>  Use the given message. Quote a message that contains
+                       spaces. A message that begins with two dashes must be
+                       entered at the prompt.
+  --no-color           Disable colored output.
+  --help, -h           Show usage instructions.
+
+Examples:
+  $ git reword
+  $ git reword --message "Fix the login form"
+  $ git reword HEAD~2 --message "Add session handling"
+EOF
+}
+
+# Record a usage error, unless an earlier one has already been recorded.
+# Usage: _usage_error "<message>"
+_usage_error() {
+  if [ -z "${usage_error}" ]; then
+    usage_error="$1"
+  fi
+}
+
+# Succeed if the given message contains at least one character that is not
+# whitespace. Git refuses to make a commit with an empty message.
+_has_text() {
+  case "$1" in
+    *[![:space:]]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Print the name of the operation in progress, if any, that rewriting the
+# history would corrupt. Print nothing if none is in progress.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  fi
+  return 0
+}
+
+# Read a commit object, and split it into its header and its message, which
+# are stored in `commit_header` and `commit_message`. A blank line separates
+# the header from the message, and the header itself has no blank lines.
+# Usage: _read_commit <commit>
+_read_commit() {
+  read_commit_raw="$(git cat-file commit "$1")" || return 1
+  commit_header="${read_commit_raw%%"${newline}${newline}"*}"
+  case "${read_commit_raw}" in
+    *"${newline}${newline}"*)
+      commit_message="${read_commit_raw#*"${newline}${newline}"}"
+      ;;
+    *)
+      commit_message=""
+      ;;
+  esac
+  return 0
+}
+
+# Print the hash that a commit has been rewritten to, or the commit's own hash
+# if it has not been rewritten.
+# Usage: _rewritten_hash <commit>
+_rewritten_hash() {
+  case "${rewritten}" in
+    *"${newline}$1 "*)
+      rewritten_rest="${rewritten#*"${newline}$1 "}"
+      printf '%s\n' "${rewritten_rest%%"${newline}"*}"
+      ;;
+    *)
+      printf '%s\n' "$1"
+      ;;
+  esac
+  return 0
+}
+
+# Recreate the commit last read by `_read_commit`, with the given message, and
+# with the same tree and author. Its parents are replaced by the commits that
+# they have been rewritten to, if any. Print the new commit's hash.
+# Usage: _recreate_commit <message>
+_recreate_commit() {
+  recreate_message="$1"
+
+  # The first line of the header names the tree.
+  recreate_tree="${commit_header%%"${newline}"*}"
+  recreate_tree="${recreate_tree#tree }"
+
+  # The author line has the form `author <name> <<email>> <date>`, where the
+  # date is in Git's internal format, eg. `1700000000 +0000`.
+  recreate_author="${commit_header#*"${newline}author "}"
+  recreate_author="${recreate_author%%"${newline}"*}"
+  recreate_author_name="${recreate_author%%<*}"
+  recreate_author_name="${recreate_author_name% }"
+  recreate_author_email="${recreate_author#*<}"
+  recreate_author_email="${recreate_author_email%%>*}"
+  recreate_author_date="${recreate_author##*> }"
+
+  # Collect the parents from the header, which lists one `parent` line for
+  # each, in order. Continuation lines of other headers start with a space,
+  # so they cannot be mistaken for a parent line.
+  set --
+  recreate_rest="${commit_header}"
+  while :; do
+    case "${recreate_rest}" in
+      *"${newline}parent "*)
+        recreate_rest="${recreate_rest#*"${newline}parent "}"
+        recreate_parent="${recreate_rest%%"${newline}"*}"
+        set -- "$@" -p "$(_rewritten_hash "${recreate_parent}")"
+        ;;
+      *)
+        break
+        ;;
+    esac
+  done
+
+  GIT_AUTHOR_NAME="${recreate_author_name}" \
+    GIT_AUTHOR_EMAIL="${recreate_author_email}" \
+    GIT_AUTHOR_DATE="${recreate_author_date}" \
+    git commit-tree "${recreate_tree}" "$@" -m "${recreate_message}"
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  # Because the last of two messages would otherwise win, giving --message
+  # twice is an error.
+  ref=""
+  has_ref=false
+  message=""
+  has_message=false
+  help=false
+  usage_error=""
+  newline='
+'
 
   while [ $# -gt 0 ]; do
     case "$1" in
+      -m|--message)
+        if [ "${has_message}" = true ]; then
+          _usage_error "--message can only be given once."
+        fi
+        has_message=true
+        if [ $# -lt 2 ] || [ "${2#--}" != "$2" ]; then
+          _usage_error "$1 requires a value."
+          shift
+          continue
+        fi
+        message="$2"
+        shift 2
+        ;;
       --no-color)
         disable_color
+        shift
+        ;;
+      -h|--help)
+        help=true
+        shift
+        ;;
+      -*)
+        _usage_error "Unknown option '$1'."
+        shift
         ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_ref}" = false ]; then
+          ref="$1"
+          has_ref=true
+        else
+          _usage_error "Unexpected argument '$1'."
         fi
+        shift
         ;;
     esac
-    shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-reword accepts no arguments other than --no-color."
+  # An empty message must not fall through to the prompt.
+  if [ "${has_message}" = true ] && ! _has_text "${message}"; then
+    _usage_error "Commit message cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git reword --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  # Stash all work-in-progress.
-  initialStashCount=$(git rev-list --walk-reflogs --count refs/stash 2> /dev/null)
-  git stash push --include-untracked
-
-  # See `git author` alias as an example implementation. Below is the
-  # methology that LazyGit uses. Reference:https://stackoverflow.com/a/44293458
-  # git rebase --interactive --autostash --keep-empty [prior-commit]
-  # [select "edit" for target commit to reword, which should be first in the list]
-  # git commit --allow-empty --amend --only -m "[new-commit-message]"
-  # git rebase --continue
-  #
-  # Use `git rebase -i --root` to rebase to the start of the commit history.
-  git commit --amend --quiet
-
-  # If work-in-progress was stashed, restore it to the working tree.
-  newStashCount=$(git rev-list --walk-reflogs --count refs/stash 2> /dev/null)
-  if [ "${newStashCount:-0}" != "${initialStashCount:-0}" ]; then
-    git stash pop
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
+
+  # There must be a commit to reword.
+  if ! old_head="$(git rev-parse --verify --quiet HEAD 2>/dev/null)"; then
+    print_error "No commits exist to reword."
+    return 1
+  fi
+
+  # Rewriting the history now would corrupt the operation in progress.
+  operation="$(_operation_in_progress)"
+  if [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish or abort the ${operation} before rewording a commit."
+    return 1
+  fi
+
+  # The commit to reword must exist, and be in the checked-out history.
+  if [ "${has_ref}" = false ]; then
+    ref="HEAD"
+  fi
+  # The ref is resolved before it is peeled to a commit, because a search
+  # such as `:/login` takes the rest of the ref as its pattern.
+  if ! target="$(git rev-parse --verify --quiet "${ref}" 2>/dev/null)" \
+    || ! target="$(git rev-parse --verify --quiet "${target}^{commit}" 2>/dev/null)"; then
+    print_error "Unknown commit '${ref}'."
+    print_hint "Give a commit hash, or a reference such as 'HEAD~2'."
+    return 1
+  fi
+  target_short="$(git rev-parse --short "${target}")"
+  if ! git merge-base --is-ancestor "${target}" "${old_head}" 2>/dev/null; then
+    print_error "Commit ${target_short} is not in the checked-out history."
+    print_hint "Check out a branch that contains the commit, then try again."
+    return 1
+  fi
+
+  # Prompt for a message, if none was given, once nothing can stop the
+  # commit from being reworded.
+  if [ "${has_message}" = false ]; then
+    print_prompt "New message for commit ${target_short}:"
+    read -r message || true
+    if ! _has_text "${message}"; then
+      print_error "Commit message cannot be empty."
+      print_hint "Nothing was changed."
+      return 1
+    fi
+  fi
+
+  # Tidy the message as `git commit` does, by removing trailing whitespace,
+  # and leading, trailing, and repeated blank lines.
+  if ! message="$(printf '%s\n' "${message}" | git stripspace)"; then
+    print_error "Failed to tidy the commit message."
+    return 1
+  fi
+
+  if ! _read_commit "${target}"; then
+    print_error "Failed to read commit ${target_short}."
+    return 1
+  fi
+
+  if [ "${message}" = "${commit_message}" ]; then
+    print_info "The message of commit ${target_short} is unchanged."
+    return 0
+  fi
+
+  # Recreate the reworded commit, then every later commit in the checked-out
+  # history, parents before children, on top of the rewritten commits. Each
+  # line of `rewritten` maps an original hash to the hash of its replacement.
+  rewritten="${newline}"
+  if ! new_target="$(_recreate_commit "${message}")"; then
+    print_error "Failed to reword commit ${target_short}."
+    print_hint "Nothing was changed."
+    return 1
+  fi
+  rewritten="${rewritten}${target} ${new_target}${newline}"
+
+  if ! later_commits="$(git rev-list --reverse --topo-order --ancestry-path "${target}..${old_head}")"; then
+    print_error "Failed to list the commits after ${target_short}."
+    print_hint "Nothing was changed."
+    return 1
+  fi
+
+  later_count=0
+  new_head="${new_target}"
+  # Word splitting is intended here. Each word is a commit hash.
+  for later_commit in ${later_commits}; do
+    if ! _read_commit "${later_commit}" \
+      || ! new_head="$(_recreate_commit "${commit_message}")"; then
+      print_error "Failed to recreate commit $(git rev-parse --short "${later_commit}")."
+      print_hint "Nothing was changed."
+      return 1
+    fi
+    rewritten="${rewritten}${later_commit} ${new_head}${newline}"
+    later_count=$((later_count + 1))
+  done
+
+  # Move the checked-out branch, or a detached HEAD, to the rewritten history.
+  # The update fails if HEAD has moved since it was read. The tree of the last
+  # commit is unchanged, so the index and the working tree still match it.
+  if ! git update-ref -m "reword: ${message%%"${newline}"*}" HEAD "${new_head}" "${old_head}"; then
+    print_error "Failed to update HEAD to the reworded history."
+    print_hint "Nothing was changed."
+    return 1
+  fi
+
+  print_success "Reworded commit ${target_short} as $(git rev-parse --short "${new_target}")."
+  if [ "${later_count}" -eq 1 ]; then
+    print_info "1 later commit was recreated on top of it."
+  elif [ "${later_count}" -gt 1 ]; then
+    print_info "${later_count} later commits were recreated on top of it."
+  fi
+
+  # Commits that have already been pushed need to be force-pushed.
+  if [ -n "$(git for-each-ref --contains "${target}" --format='%(refname)' refs/remotes 2>/dev/null)" ]; then
+    print_warning "The original commit had already been pushed."
+    print_hint "Force-push the branch to replace it, eg. with 'git push --force-with-lease'."
+  fi
+  return 0
 }
 
 main "$@"
