@@ -1,21 +1,49 @@
-"""
-Test suite for git-last command.
-"""
+"""Integration tests for git-last."""
+
+from log_cases import HeadLogCases, commit_file
 
 
-class TestGitLast:
-    """Test cases for git-last command."""
+class TestGitLast(HeadLogCases):
+    """Check the latest commit and its statistics."""
 
-    # def test_xxxxxxxx(self, repo, bin):
-    #     """Test <description>."""
+    def test_last_commit(self, repo, bin):
+        """Show only HEAD, including its message body and committed changes."""
+        commit_file(repo)
+        commit_file(repo, "latest", subject="second entry\n\nMore details.")
+        repo.write("notes", "unfinished")
+        repo.git.add("notes")
 
-    #     # Create initial commit.
-    #     repo.write("file1.txt", "Initial content")
-    #     repo.git.add("file1.txt")
-    #     repo.git.commit("-m", "initial commit")
+        result = repo.run(bin)
 
-    #     # Run 'git-last' inside the test repository.
-    #     result = repo.run(bin)
+        assert result.returncode == 0
+        assert result.stderr == ""
+        assert repo.git.rev_parse("HEAD") in result.stdout
+        assert "John Doe" in result.stdout
+        assert "second entry" in result.stdout
+        assert "More details." in result.stdout
+        assert "latest | 1 +" in result.stdout
+        assert "first entry" not in result.stdout
+        assert "notes" not in result.stdout
 
-    #     # Verify success exit code.
-    #     assert result.returncode == 0
+    def test_root(self, repo, bin):
+        """Include statistics for the first commit."""
+        commit_file(repo)
+
+        result = repo.run(bin)
+
+        assert result.returncode == 0
+        assert "1 file changed, 1 insertion(+)" in result.stdout
+
+    def test_merge(self, repo, bin):
+        """Compare a merge with its first parent."""
+        commit_file(repo)
+        repo.git.checkout("-b", "topic")
+        commit_file(repo, "feature")
+        repo.git.checkout("main")
+        repo.git.merge("--no-ff", "-m", "combine", "topic")
+
+        result = repo.run(bin)
+
+        assert result.returncode == 0
+        assert "combine" in result.stdout
+        assert "feature | 1 +" in result.stdout

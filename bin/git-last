@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-last - Show detailed information on the changes in the last commit.
+# git-last - Show the last commit and its file statistics.
 #
 # Usage:
 #   $ git last [--no-color]
@@ -12,36 +12,15 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+# shellcheck source=../lib/log.sh
+. "$(dirname "$0")/../lib/log.sh"
 
 main() {
-  unexpected=""
-  has_unexpected=false
-
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --no-color)
-        disable_color
-        ;;
-      *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
-        fi
-        ;;
-    esac
-    shift
-  done
-
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-last accepts no arguments other than --no-color."
-    return 1
-  fi
-
-  # TODO: DRAFT IMPLEMENTATION
-
-  git log -1 HEAD --stat
-
+  log_setup last none "$@"
+  log_require_head
+  log_git --no-pager log -1 --format=medium --stat --root --first-parent \
+    HEAD --
+  return 0
 }
 
 main "$@"
