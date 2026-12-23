@@ -55,7 +55,7 @@ each command.
 - [x] `git state`
 - [ ] `git working`
 - [x] `git staged`
-- [ ] `git track`
+- [x] `git track`
 - [ ] `git untrack`
 
 ## Ignoring

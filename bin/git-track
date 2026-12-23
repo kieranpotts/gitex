@@ -2,23 +2,26 @@
 set -eu
 
 #
-# git-track - Start tracking one or more new files. This is an alias for
-# `git add` and the opposite of the `git untrack` alias.
+# git-track - Start tracking new files, by staging them in the index. This is
+# an alias for `git add` and the opposite of the `git untrack` alias.
 #
-# Options are forwarded.
+# If a path is given, then the changes to the files at that path are staged,
+# including new untracked files, modified files, and deleted files. The path is
+# relative to the current directory, as for `git add`, and it may be a file, a
+# directory, or a glob pattern. If no path is given, or if the `--all` option
+# is given, then every change in the whole working tree is staged, even when
+# the command is run from a subdirectory.
+#
+# Ignored files are not tracked. Naming an ignored file explicitly is an error.
+# Use `git add --force` to track an ignored file anyway.
 #
 # Usage:
 #   $ git track [<path>] [--all|-A] [--no-color]
 #
-# Examples:
-#   # Add all changes in whole working tree.
-#   $ git track (--all|-A)
-#
-#   # Add all changes in current path.
-#   $ git track .
-#
-#   # Add one or more specific files.
-#   $ git track path/to/file.ext
+# Options:
+#   --all, -A   Stage every change in the whole working tree
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -26,39 +29,125 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git track [<path>] [--all|-A] [--no-color]
+
+Start tracking new files, by staging them in the index. This is an alias
+for 'git add'. If no path is given, every change in the whole working
+tree is staged.
+
+Options:
+  --all, -A   Stage every change in the whole working tree. This is the
+              default if no path is given.
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git track
+  $ git track src/session.js
+  $ git track .
+EOF
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  path=""
+  has_path=false
+  all=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
+      -A|--all)
+        all=true
+        ;;
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_path}" = false ]; then
+          path="$1"
+          has_path=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-track accepts no arguments other than --no-color."
+  # An empty path must not fall back on the whole working tree.
+  if [ "${has_path}" = true ] && [ -z "${path}" ] && [ -z "${usage_error}" ]; then
+    usage_error="Path cannot be empty."
+  fi
+
+  # A path limits the command to part of the working tree, which contradicts
+  # --all.
+  if [ "${has_path}" = true ] && [ "${all}" = true ] && [ -z "${usage_error}" ]; then
+    usage_error="--all cannot be combined with a path."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git track --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  path="${1}"
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git track' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  if [ -z "${path}" ]; then
-    git add --all
+  # `--verbose` makes Git list each file that it stages, one per line, so that
+  # the files can be counted. Git's own error messages, eg. for a path that
+  # matches no files, are passed through to the user.
+  if [ "${has_path}" = true ]; then
+    if ! staged="$(git add --verbose -- "${path}")"; then
+      print_error "Failed to track '${path}'."
+      return 1
+    fi
+  elif ! staged="$(git add --verbose --all)"; then
+    print_error "Failed to track the changes in the working tree."
+    return 1
+  fi
+
+  if [ -z "${staged}" ]; then
+    print_info "No changes to stage."
+    return 0
+  fi
+
+  count="$(printf '%s\n' "${staged}" | grep -c '')"
+  if [ "${count}" = 1 ]; then
+    print_success "Staged changes to 1 file."
   else
-    git add "${path}"
+    print_success "Staged changes to ${count} files."
   fi
 }
 
