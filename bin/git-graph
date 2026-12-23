@@ -2,8 +2,7 @@
 set -eu
 
 #
-# git-graph - Show a detailed graphical representation of the commit
-# history; alternative to `git log`.
+# git-graph - Show a compact commit graph across all refs.
 #
 # Usage:
 #   $ git graph [--no-color]
@@ -13,35 +12,13 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+# shellcheck source=../lib/log.sh
+. "$(dirname "$0")/../lib/log.sh"
 
 main() {
-  unexpected=""
-  has_unexpected=false
-
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --no-color)
-        disable_color
-        ;;
-      *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
-        fi
-        ;;
-    esac
-    shift
-  done
-
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-graph accepts no arguments other than --no-color."
-    return 1
-  fi
-
-  # TODO: DRAFT IMPLEMENTATION
-
-  git log --oneline --decorate --graph --all
+  log_setup graph none "$@"
+  log_git log --graph --oneline --decorate --all --
+  return 0
 }
 
 main "$@"
