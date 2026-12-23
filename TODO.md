@@ -102,7 +102,7 @@ each command.
 
 ## Logs
 - [x] `git history`
-- [ ] `git recent`
+- [x] `git recent`
 - [x] `git graph`
 - [x] `git last`
 - [x] `git filelog`

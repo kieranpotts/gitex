@@ -1,6 +1,11 @@
 # `git recent`
 
-Clean `git log`, last 25 entries only.
+Show up to 25 commits from the history of `HEAD`, starting with the latest.
+
+The graph uses the same format as [`git history`](./git-history.md), with the
+abbreviated hash, subject, relative age, author, and refs. Merge commits count
+toward the limit. Lines that connect branches in the graph do not. The output
+goes straight to the terminal without opening a pager.
 
 ## Usage
 
@@ -8,6 +13,21 @@ Clean `git log`, last 25 entries only.
 $ git recent [--no-color]
 ```
 
-Options:
+Run the command in a repository where `HEAD` points to a commit.
 
 - `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+
+## Examples
+
+On a short branch history, the graph includes the first commit.
+
+```
+$ git recent
+* a3abd4f  Extend notes                                                  1 year, 1 month ago  Alex Lee (HEAD -> main)
+* f565e99  Start notes                                                   1 year, 1 month ago  Alex Lee
+```
+
+## See also
+
+- [`git history`](./git-history.md) shows the full history of `HEAD`.
+- [`git last`](./git-last.md) shows the last commit and its file statistics.
