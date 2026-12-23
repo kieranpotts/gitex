@@ -68,4 +68,4 @@ This safety check prevents accidentally undoing the wrong operation. Use [`git u
 
 - [`git amend`](./git-amend.md): Amend the last commit with new changes.
 - [`git uncommit`](./git-uncommit.md): Undo the last commit.
-- [`git undo`](./git-undo.md): Discard uncommitted changes.
+- [`git undo`](./git-undo.md): Undo all staged and working changes, keeping a save-point commit from which they can be restored.

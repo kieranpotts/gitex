@@ -99,5 +99,5 @@ This is equivalent to `git reset HEAD~1 --hard`.
 
 - [`git amend`](./git-amend.md): Amend the last commit with new changes.
 - [`git unamend`](./git-unamend.md): Undo the last `git amend` operation.
-- [`git undo`](./git-undo.md): Discard uncommitted changes.
+- [`git undo`](./git-undo.md): Undo all staged and working changes, keeping a save-point commit from which they can be restored.
 - [`git reword`](./git-reword.md): Change the commit message of the last commit.
