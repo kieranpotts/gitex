@@ -59,7 +59,7 @@ each command.
 - [ ] `git untrack`
 
 ## Ignoring
-- [ ] `git ignored`
+- [x] `git ignored`
 - [x] `git ignore`
 - [ ] `git unignore`
 

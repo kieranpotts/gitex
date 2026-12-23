@@ -2,11 +2,23 @@
 set -eu
 
 #
-# git-ignored - Print a list of file paths, changes to which cannot be
-# added to Git's staging index because Git will ignore them.
+# git-ignored - List the tracked files whose local changes are ignored.
 #
-# Use `git ignore [path]` to add a file path to this list, or
-# `git unignore [path]` to remove one.
+# Lists each tracked file that has been marked "assume unchanged" in the
+# staging index, eg. by `git ignore`, one path per line. Git does not check
+# these files for changes, so changes made to them are not shown by
+# `git status` and are not staged by `git add`.
+#
+# The whole working tree is listed, even when the command is run from a
+# subdirectory. Paths are shown relative to the current directory, as for
+# `git status`, so that they can be passed straight to `git unignore`. Unusual
+# characters in paths are quoted, as configured by `core.quotePath`. If no
+# files are ignored, then nothing is listed.
+#
+# Untracked files that are excluded by a `.gitignore` file are not listed.
+#
+# Use `git ignore <path>` to add a file path to this list, or
+# `git unignore <path>` to remove one.
 #
 # Usage:
 #   $ git ignored [--no-color]
@@ -42,14 +54,38 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git ls-files --ignored --exclude-standard
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git ignored' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  # Or:
+  # The path from the current directory to the root of the working tree, eg.
+  # `../../`, which is empty at the root. Passing it as the pathspec lists the
+  # whole working tree, with paths relative to the current directory.
+  top="$(git rev-parse --show-cdup)"
 
-  # printf "%bChanges to the following files will not be available to add to the staging index:%b" "${BRIGHT_BLUE}" "${RESET}"
-  # git ls-files -v | grep "^[[:lower:]]"
+  # List every file in the staging index, each with a one-letter tag. The tag
+  # is a lowercase letter if the file is marked "assume unchanged".
+  if ! entries="$(git ls-files -v -- "${top:-.}")"; then
+    print_error "Failed to read the staging index."
+    return 1
+  fi
+
+  # Keep only the paths of the files marked "assume unchanged". A quoted path
+  # never contains a newline, so each line is one file.
+  printf '%s\n' "${entries}" | LC_ALL=C sed -n 's/^[a-z] //p'
+
+  return 0
 }
 
 main "$@"
