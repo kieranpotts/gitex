@@ -25,15 +25,39 @@ PLAIN_STDERR = (
 # Commands that parse their own options. These are tested in their own suites.
 CUSTOM_PARSERS = {
     "git-author",
+    "git-backup",
     "git-br",
     "git-bump",
+    "git-changes",
+    "git-cm",
     "git-delete",
+    "git-discard",
+    "git-down",
+    "git-download",
     "git-epic",
     "git-fell",
+    "git-ff",
+    "git-filelog",
+    "git-fixup",
+    "git-ignore",
     "git-integrate",
     "git-orphan",
+    "git-pick",
+    "git-push-all",
+    "git-rebase-all",
     "git-release",
+    "git-resume",
+    "git-reword",
+    "git-squash",
+    "git-sync",
     "git-temp",
+    "git-track",
+    "git-undo",
+    "git-unignore",
+    "git-unstage",
+    "git-untrack",
+    "git-up",
+    "git-wip",
     "gitex",
 }
 
@@ -199,9 +223,34 @@ class TestNoColorOption:
     """Test cases for the `--no-color` option of commands that accept no other options."""
 
     def test_commands_are_found(self):
-        """Test that the command list is not empty, so the tests below run."""
+        """Check that every expected command is covered by the tests below."""
 
-        assert len(commands_without_options()) >= 40
+        assert {
+            "git-amend",
+            "git-branches",
+            "git-configure",
+            "git-contrib",
+            "git-current",
+            "git-default",
+            "git-fetched",
+            "git-graph",
+            "git-history",
+            "git-ignored",
+            "git-last",
+            "git-recent",
+            "git-remotes",
+            "git-staged",
+            "git-stashed",
+            "git-state",
+            "git-tags",
+            "git-tracking",
+            "git-unamend",
+            "git-uncommit",
+            "git-upstream",
+            "git-versions",
+            "git-whoami",
+            "git-working",
+        } <= set(commands_without_options())
 
     @pytest.mark.parametrize("command", commands_without_options())
     def test_force_color_applies(self, repo, command):
