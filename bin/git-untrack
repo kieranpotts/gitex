@@ -2,12 +2,36 @@
 set -eu
 
 #
-# git-untrack - Untrack a specified file.
+# git-untrack - Stop tracking files, by removing them from the index while
+# keeping them in the working tree. This is an alias for `git rm --cached` and
+# the opposite of the `git track` alias.
 #
-# See also `git ignore`, which permanently removes the file from the index.
+# The files at the given path are removed from the index, so their deletion is
+# staged for the next commit, which removes them from the repository. The files
+# themselves are kept in the working tree, where Git then lists them as
+# untracked files, unless they are ignored. The path is relative to the current
+# directory, as for `git rm`, and it may be a file, a directory, or a glob
+# pattern.
+#
+# A path is required. There is no form of the command that untracks every file
+# in the working tree, because committing the result would empty the
+# repository. Use `git untrack .` to untrack everything in the current
+# directory deliberately.
+#
+# Git refuses to untrack a file whose staged content differs from both the
+# file in the working tree and the last commit, because that staged content
+# would be lost. Use `git rm --cached --force` to untrack such a file anyway.
+#
+# See also `git unstage`, which removes changes from the index but keeps the
+# files tracked, and `git ignore`, which keeps the files tracked but tells Git
+# to ignore local changes to them.
 #
 # Usage:
 #   $ git untrack <path> [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -15,47 +39,113 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git untrack <path> [--no-color]
+
+Stop tracking files, by removing them from the index. The files are kept
+in the working tree. This is an alias for 'git rm --cached', and the
+opposite of 'git track'. The next commit deletes the files from the
+repository, but not from the working tree.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git untrack .env
+  $ git untrack build
+  $ git untrack '*.log'
+EOF
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  path=""
+  has_path=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_path}" = false ]; then
+          path="$1"
+          has_path=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-untrack accepts no arguments other than --no-color."
+  # A path is required, so that the whole working tree is never untracked by
+  # accident.
+  if [ "${has_path}" = false ] && [ -z "${usage_error}" ]; then
+    usage_error="A path is required."
+  fi
+
+  if [ "${has_path}" = true ] && [ -z "${path}" ] && [ -z "${usage_error}" ]; then
+    usage_error="Path cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git untrack --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  file="${1}"
-
-  if [ -z "${file}" ]; then
-    print_error "A file path is required."
-    exit 1
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
 
-  # The `rm` command combined with the `--cache` option removes a file from the
-  # staging index but maintains the file in the working tree. When the next
-  # commit is made, the untracked file(s) will be removed from the repository,
-  # but not deleted from the local filesystem.
-  # Reference: https://git-scm.com/docs/git-rm
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git untrack' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  git rm --cached -- "${file}"
+  # `--cached` removes the files from the index only, keeping them in the
+  # working tree. `-r` allows a directory to be named. Git lists each file that
+  # it removes on stdout, one per line, so that the files can be counted. Git's
+  # own error messages, eg. for a path that matches no tracked files, are
+  # passed through to the user. Git fails rather than succeed with nothing to
+  # remove, so at least one file is listed on success.
+  if ! removed="$(git rm --cached -r -- "${path}")"; then
+    print_error "Failed to untrack '${path}'."
+    return 1
+  fi
+
+  count="$(printf '%s\n' "${removed}" | grep -c "^rm '")"
+  if [ "${count}" = 1 ]; then
+    print_success "Stopped tracking 1 file."
+  else
+    print_success "Stopped tracking ${count} files."
+  fi
 }
 
 main "$@"
