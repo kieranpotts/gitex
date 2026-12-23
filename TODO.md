@@ -101,7 +101,7 @@ each command.
 - [ ] Other stash aliases (Planned)
 
 ## Logs
-- [ ] `git history`
+- [x] `git history`
 - [ ] `git recent`
 - [x] `git graph`
 - [ ] `git last`
