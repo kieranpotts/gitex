@@ -2,36 +2,52 @@
 set -eu
 
 #
-# git-sync - Combines `push` and `pull` operations to sync the local
-# checked-out branch with its tracked upstream branch, maintaining linear
+# git-sync - Sync the current branch with its upstream branch, pulling the
+# latest commits down and then pushing new commits up, keeping a linear
 # history.
 #
-# The behavior of this alias is equivalent to VS Code's branch syncing
-# operation, and it is equivalent to chaining the `git down &&  git up`
-# aliases. By using the rebasing strategy on `pull`, it maintains a
-# linear commit history even if there is divergent work between the local
-# and upstream branches.
+# This is the equivalent of `git down` followed by `git up`, with a single
+# fetch. The remote of the upstream branch is fetched, with `--prune`. Then the
+# current branch is rebased onto its upstream branch, with
+# `git rebase --fork-point`, as `git pull --rebase` does, if the upstream
+# branch has commits that are not in the current branch. No merge commit is
+# ever made. Then the current branch's new commits are pushed to the upstream
+# branch, together with any annotated tags that point to them, with
+# `--follow-tags`. After the rebase, the push is always a fast-forward, so it
+# is never forced.
 #
-# `git pull --rebase` will fail if the local branch does not yet track an
-# upstream branch. So this command is run only if tracking is already
-# established for the branch. If it is, the existing tracking is maintained –
-# this supports the local and tracked upstream branches having different names.
+# The upstream branch is used whatever its name, and whichever remote it is on.
+# If the current branch tracks no upstream branch, it is synced with the branch
+# of the same name on the default remote, which is created if it does not
+# exist yet, and the current branch is set to track it. The default remote is
+# named by the `GITEX_DEFAULT_REMOTE_NAME` environment variable, and is
+# "origin" if that is not set.
 #
-# If tracking is not yet established for the local branch, only a `push` is
-# done. The local branch is pushed to a branch of the same name in the
-# "origin" remote, and tracking is established for next time.
+# Staged and working changes to tracked files are stashed before the rebase,
+# and restored afterwards, staged changes included. Untracked files are left
+# in place. If the restored changes conflict with the pulled commits, they are
+# applied with conflict markers, and also kept in the stash list. Uncommitted
+# changes are never pushed.
 #
-# Anything in the staging index plus working changes (including new as-yet
-# untracked files) are temporarily stashed. (We check the stash counts to make
-# sure we don't reapply work that was stashed earlier.) By temporarily
-# stashing work-in-progress we can pull remote updates into a dirty local
-# tree.
+# If the rebase causes conflicts, it is aborted, nothing is pushed, and the
+# branch, the staging index, and the working tree are restored to how they were
+# before the command was run. The fetched commits are kept in the
+# remote-tracking branches. If the push fails after a successful rebase, the
+# rebased commits are kept.
 #
-# This command works only after an initial commit has been made to the local
-# repository.
+# The command fails if `HEAD` is detached, if the current branch has no commits
+# yet, or if a merge, rebase, cherry-pick, or revert is in progress. It also
+# fails if the upstream branch no longer exists, if the branch tracks a local
+# branch, or if the fetch or the push fails.
+#
+# See also the `git down` and `git up` aliases, which do each half of this one.
 #
 # Usage:
 #   $ git sync [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -39,50 +55,489 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git sync [--no-color]
+
+Sync the current branch with its upstream branch. Fetch the upstream branch,
+rebase the current branch onto it, as with 'git pull --rebase', then push the
+new commits, and the annotated tags that point to them. If the branch tracks
+no upstream branch, sync it with the branch of the same name on the default
+remote, and track that branch. Uncommitted changes are stashed for the
+rebase, and restored afterwards. If the rebase causes conflicts, then the
+branch is not changed, and nothing is pushed.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Environment:
+  GITEX_DEFAULT_REMOTE_NAME  The default remote. Defaults to 'origin'.
+
+Examples:
+  $ git sync
+  $ GITEX_DEFAULT_REMOTE_NAME=upstream git sync
+EOF
+}
+
+# Print the name of the operation in progress, if any, that a rebase would
+# interfere with. Print nothing if none is in progress.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  fi
+  return 0
+}
+
+# Print the output of a failed Git command to stderr, without Git's hints,
+# which advise on continuing a rebase that has since been aborted.
+# Usage: _print_git_errors "<output>"
+_print_git_errors() {
+  printf '%s\n' "$1" | grep -v -e '^hint:' -e '^$' >&2 || true
+  return 0
+}
+
+# Fetch from the given remote, pruning deleted branches. Git's own error
+# messages are passed through.
+# Usage: _fetch "<remote>"
+_fetch() {
+  if ! git fetch --quiet --prune "$1"; then
+    print_error "Failed to fetch from remote '$1'."
+    print_hint "Nothing was changed. Check the remote's URL with 'git remote -v'."
+    return 1
+  fi
+  return 0
+}
+
+# Print "1 <noun>" or "<count> <noun>s".
+# Usage: _count "<count>" "<noun>"
+_count() {
+  if [ "$1" -eq 1 ]; then
+    printf '%s %s\n' "$1" "$2"
+  else
+    printf '%s %ss\n' "$1" "$2"
+  fi
+  return 0
+}
+
+# Restore the changes that were stashed before the rebase, staged changes
+# included, then drop them from the stash list. If the staging index cannot be
+# restored, restore the working changes only, keep the changes in the stash
+# list, and set `restored_unstaged`. Return 1, keeping the changes in the stash
+# list, if the working changes conflict with the rebased commits.
+_restore_changes() {
+  restored_unstaged=false
+  if [ -z "${stash_commit}" ]; then
+    return 0
+  fi
+
+  # Git refuses to restore the staging index before it touches the working
+  # tree, so the working tree is still clean if `--index` fails that way.
+  if ! git stash apply --index --quiet "${stash_commit}" >/dev/null 2>&1; then
+    if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null \
+      || ! git stash apply --quiet "${stash_commit}" >/dev/null 2>&1; then
+      return 1
+    fi
+    restored_unstaged=true
+    return 0
+  fi
+
+  if [ "$(git rev-parse -q --verify refs/stash 2>/dev/null || true)" = "${stash_commit}" ]; then
+    git stash drop --quiet >/dev/null 2>&1 || true
+  fi
+  return 0
+}
+
+# Print a hint on restoring the changes that were stashed before the rebase,
+# if there were any.
+_print_stash_hint() {
+  if [ -n "${stash_commit}" ]; then
+    print_hint "Your uncommitted changes are saved in the stash. Run 'git stash pop --index' to restore them."
+  fi
+  return 0
+}
+
+# Read the output of `git push --porcelain`, merged with its stderr. Collect
+# the names of the pushed tags in `pushed_tags`, and the summary of the first
+# rejected ref in `rejection`. Pass Git's other messages, such as those from
+# the remote, through to stderr, leaving out the lines that only repeat what
+# this script reports itself.
+# Usage: _read_push_output "<output>"
+_read_push_output() {
+  pushed_tags=""
+  tag_count=0
+  rejection=""
+  push_tab="$(printf '\t')"
+
+  while IFS= read -r push_line; do
+    case "${push_line}" in
+      "" | "To "* | Done | "Everything up-to-date" | "hint:"* \
+        | "error: failed to push some refs to "* \
+        | "branch '"*"' set up to track '"*)
+        ;;
+      ?"${push_tab}"*)
+        push_flag="${push_line%"${push_line#?}"}"
+        push_rest="${push_line#??}"
+        push_refs="${push_rest%%"${push_tab}"*}"
+        push_summary="${push_rest#*"${push_tab}"}"
+        push_destination="${push_refs#*:}"
+        if [ "${push_flag}" = "*" ]; then
+          case "${push_destination}" in
+            refs/tags/*)
+              tag_count=$((tag_count + 1))
+              if [ -z "${pushed_tags}" ]; then
+                pushed_tags="${push_destination#refs/tags/}"
+              else
+                pushed_tags="${pushed_tags}, ${push_destination#refs/tags/}"
+              fi
+              ;;
+          esac
+        elif [ "${push_flag}" = "!" ] && [ -z "${rejection}" ]; then
+          rejection="${push_summary}"
+        fi
+        ;;
+      *)
+        printf '%s\n' "${push_line}" >&2
+        ;;
+    esac
+  done <<EOF
+$1
+EOF
+  return 0
+}
+
+# Rebase the current branch onto the upstream branch, stashing and restoring
+# uncommitted changes around the rebase. If the rebase fails, abort it,
+# restore the previous state, and return 1.
+_pull() {
+
+  # Stash the staged and working changes to tracked files, so that the rebase
+  # starts from a clean working tree, and they can be restored exactly
+  # afterwards. Until then, they are kept safe in the stash list.
+  stash_commit=""
+  if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null; then
+    old_stash="$(git rev-parse -q --verify refs/stash 2>/dev/null || true)"
+    if ! stash_output="$(git stash push --quiet \
+      --message "git sync: uncommitted changes on '${current}'" 2>&1)"; then
+      _print_git_errors "${stash_output}"
+      print_error "Failed to stash the uncommitted changes."
+      print_hint "Nothing was pushed. Commit or stash them yourself, then try again."
+      return 1
+    fi
+    stash_commit="$(git rev-parse -q --verify refs/stash 2>/dev/null || true)"
+    if [ "${stash_commit}" = "${old_stash}" ]; then
+      stash_commit=""
+    fi
+  fi
+
+  # Rebase onto the full ref name, so that a tag with the same name as the
+  # branch cannot be picked instead. `--fork-point` leaves out any commits
+  # that the upstream branch has dropped, as `git pull --rebase` does. Git's
+  # output is captured, in English so that its hints can be recognized,
+  # because its advice on continuing the rebase does not apply once the rebase
+  # has been aborted.
+  if ! rebase_output="$(LC_ALL=C GIT_REFLOG_ACTION=sync \
+    git rebase --quiet --no-autostash --fork-point "${upstream_ref}" 2>&1)"; then
+    conflicts="$(git diff --name-only --diff-filter=U 2>/dev/null || true)"
+
+    if [ "$(_operation_in_progress)" = rebase ] \
+      && ! git rebase --abort >/dev/null 2>&1; then
+      _print_git_errors "${rebase_output}"
+      print_error "Failed to rebase '${current}' onto '${upstream_name}', and to restore the previous state."
+      print_hint "Nothing was pushed. Run 'git rebase --abort' to undo the rebase."
+      _print_stash_hint
+      return 1
+    fi
+
+    if [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" != "${old_head}" ]; then
+      _print_git_errors "${rebase_output}"
+      print_error "Failed to rebase '${current}' onto '${upstream_name}', and to restore the previous state."
+      print_hint "Nothing was pushed. Run 'git reset --keep $(git rev-parse --short "${old_head}")' to restore the branch."
+      _print_stash_hint
+      return 1
+    fi
+
+    if [ -n "${conflicts}" ]; then
+      print_error "Rebasing '${current}' onto '${upstream_name}' causes conflicts."
+      printf '%s\n' "${conflicts}" | while IFS= read -r conflict; do
+        printf '  %s\n' "${conflict}" >&2
+      done
+      print_hint "Nothing was changed or pushed. To resolve the conflicts by hand, run 'git pull --rebase', then 'git sync' again."
+    else
+      _print_git_errors "${rebase_output}"
+      print_error "Failed to rebase '${current}' onto '${upstream_name}'."
+      print_hint "Nothing was changed or pushed."
+    fi
+
+    # The branch is back where it started, so the changes apply cleanly.
+    if ! _restore_changes; then
+      print_warning "Your uncommitted changes could not be restored, and were kept in the stash."
+      _print_stash_hint
+    elif [ "${restored_unstaged}" = true ]; then
+      print_warning "Your staged changes could not be restored, and were kept in the stash."
+      print_hint "Your working changes were restored, but not your staged changes. Drop the stash entry with 'git stash drop' once you no longer need it."
+    fi
+    return 1
+  fi
+
+  new_head="$(git rev-parse HEAD)"
+  pulled_count="$(git rev-list --count "${old_head}..${upstream_commit}")"
+  local_count="$(git rev-list --count "${upstream_commit}..${new_head}")"
+  range="$(git rev-parse --short "${old_head}")..$(git rev-parse --short "${new_head}")"
+  print_success "Pulled $(_count "${pulled_count}" commit) from '${upstream_name}' into '${current}' (${range})."
+  if [ "${local_count}" -eq 1 ]; then
+    print_info "1 local commit was rebased on top of them."
+  elif [ "${local_count}" -gt 1 ]; then
+    print_info "${local_count} local commits were rebased on top of them."
+  fi
+
+  if ! _restore_changes; then
+    print_warning "Your uncommitted changes conflict with the pulled commits, and were kept in the stash."
+    print_hint "Resolve the conflicts in the working tree, then drop the stash entry with 'git stash drop'."
+  elif [ "${restored_unstaged}" = true ]; then
+    print_warning "Your staged changes conflict with the pulled commits, and were kept in the stash."
+    print_hint "Your working changes were restored, but not your staged changes. Drop the stash entry with 'git stash drop' once you no longer need it."
+  fi
+  return 0
+}
+
+# Push the current branch to the upstream branch, with any annotated tags that
+# point to its commits, and report what was pushed. The upstream branch
+# already contains no commits that are not in the current branch.
+_push() {
+  head_commit="$(git rev-parse HEAD)"
+
+  # Count the commits that a new remote branch adds to the remote, before the
+  # push adds them to its remote-tracking branches.
+  if [ -z "${upstream_commit}" ]; then
+    new_count="$(git rev-list --count "${head_commit}" --not --remotes="${remote}")"
+  fi
+
+  # Push the full ref names, so that a tag with the same name as the branch
+  # cannot be pushed instead, and so that the push does not depend on the
+  # `push.default` setting. Git's output is captured, in English, so that the
+  # pushed tags and any rejection can be read from it.
+  set -- --porcelain --follow-tags
+  if [ "${set_upstream}" = true ]; then
+    set -- "$@" --set-upstream
+  fi
+
+  push_status=0
+  push_output="$(LC_ALL=C git push "$@" "${remote}" "${head_ref}:${target_ref}" 2>&1)" \
+    || push_status=$?
+  _read_push_output "${push_output}"
+
+  if [ "${push_status}" -ne 0 ]; then
+    if [ "${pulled}" = true ]; then
+      push_hint="The pulled commits were kept. "
+    else
+      push_hint=""
+    fi
+    case "${rejection}" in
+      *"("*")"*)
+        rejection_reason="${rejection#*(}"
+        print_error "Failed to push '${current}' to '${upstream_name}' (${rejection_reason%%)*})."
+        print_hint "${push_hint}Run 'git sync' to try again."
+        ;;
+      *)
+        print_error "Failed to push '${current}' to '${upstream_name}'."
+        print_hint "${push_hint}Check that you can push to remote '${remote}', with 'git remote -v'."
+        ;;
+    esac
+    return 1
+  fi
+
+  # Report what was pushed, which is known from the state of the upstream
+  # branch before the push.
+  short_head="$(git rev-parse --short "${head_commit}")"
+  pushed_commits=true
+  if [ -z "${upstream_commit}" ]; then
+    if [ "${new_count}" -gt 0 ]; then
+      print_success "Pushed $(_count "${new_count}" commit) from '${current}' to new branch '${upstream_name}' (${short_head})."
+    else
+      print_success "Pushed '${current}' to new branch '${upstream_name}' (${short_head})."
+    fi
+  elif [ "${upstream_commit}" = "${head_commit}" ]; then
+    pushed_commits=false
+    if [ "${tag_count}" -eq 0 ] && [ "${pulled}" = false ]; then
+      print_info "Already up to date. Branch '${current}' is in sync with '${upstream_name}'."
+    fi
+  else
+    pushed_count="$(git rev-list --count "${upstream_commit}..${head_commit}")"
+    print_success "Pushed $(_count "${pushed_count}" commit) from '${current}' to '${upstream_name}' ($(git rev-parse --short "${upstream_commit}")..${short_head})."
+  fi
+
+  if [ "${tag_count}" -gt 0 ]; then
+    if [ "${pushed_commits}" = true ]; then
+      print_info "Pushed $(_count "${tag_count}" tag) to '${remote}': ${pushed_tags}."
+    else
+      print_success "Pushed $(_count "${tag_count}" tag) to '${remote}': ${pushed_tags}."
+    fi
+  fi
+
+  if [ "${set_upstream}" = true ]; then
+    print_info "Branch '${current}' now tracks '${upstream_name}'."
+  fi
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-sync accepts no arguments other than --no-color."
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git sync --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  initialStashCount=$(git rev-list --walk-reflogs --count refs/stash 2> /dev/null)
-  git stash push --include-untracked
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git sync' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  # Get tracked upstream branch (see `upstream` alias for an explanation).
-  upstreamBranch=$(git rev-parse --abbrev-ref --symbolic-full-name "@{upstream}")
+  # A rebase now would interfere with the operation in progress, and a push
+  # would push a half-finished branch.
+  operation="$(_operation_in_progress)"
+  if [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish the ${operation}, or abort it with 'git ${operation} --abort', then try again."
+    return 1
+  fi
 
-  if [ -n "${upstreamBranch}" ]; then
-    git pull --rebase --prune
-    git push --follow-tags
+  # A branch must be checked out. Strip the prefix by hand, rather than with
+  # `--short`, which would print `heads/<branch>` if a tag had the same name as
+  # the branch.
+  if ! head_ref="$(git symbolic-ref --quiet HEAD 2>/dev/null)"; then
+    print_error "HEAD is detached, so no branch is checked out."
+    print_hint "Switch to the branch to sync, eg. 'git switch main'."
+    return 1
+  fi
+  current="${head_ref#refs/heads/}"
+
+  if ! old_head="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)"; then
+    print_error "Branch '${current}' has no commits yet."
+    print_hint "Commit something first, eg. with 'git commit'."
+    return 1
+  fi
+
+  # Find the upstream branch. Git names its remote-tracking branch even if the
+  # branch has since been deleted from the remote. A remote of "." means that
+  # the upstream branch is a local branch, which cannot be pushed to. That is
+  # checked before anything is fetched or pulled.
+  upstream_remote="$(git config --get "branch.${current}.remote" 2>/dev/null || true)"
+  upstream_merge="$(git config --get "branch.${current}.merge" 2>/dev/null || true)"
+  upstream_ref="$(git for-each-ref --format='%(upstream)' "${head_ref}" 2>/dev/null || true)"
+  upstream_name="$(git for-each-ref --format='%(upstream:short)' "${head_ref}" 2>/dev/null || true)"
+  default_remote="${GITEX_DEFAULT_REMOTE_NAME:-origin}"
+  set_upstream=false
+
+  if [ -n "${upstream_ref}" ] && [ "${upstream_remote}" = . ]; then
+    print_error "Branch '${current}' tracks the local branch '${upstream_name}', so there is no remote to sync with."
+    print_hint "Run 'git down' to pull from it. Or push the branch to a remote, and track that instead, with 'git push --set-upstream ${default_remote} ${current}'."
+    return 1
+  elif [ -n "${upstream_ref}" ]; then
+    remote="${upstream_remote}"
+    target_ref="${upstream_merge}"
+    if ! _fetch "${remote}"; then
+      return 1
+    fi
+
+    if ! upstream_commit="$(git rev-parse -q --verify "${upstream_ref}^{commit}" 2>/dev/null)"; then
+      print_error "The upstream branch '${upstream_name}' no longer exists."
+      print_hint "To push the branch again, run 'git push ${remote} HEAD:${target_ref#refs/heads/}'. Or stop tracking it with 'git branch --unset-upstream'."
+      return 1
+    fi
+  elif [ -n "${upstream_merge}" ]; then
+    print_error "Cannot find the remote-tracking branch of the upstream branch of '${current}'."
+    print_hint "Run 'git pull --rebase', then 'git push', instead."
+    return 1
   else
-    git push --set-upstream origin HEAD --follow-tags
+
+    # Fall back on the branch of the same name on the default remote, and
+    # track it once it has been pushed.
+    remote="${default_remote}"
+    if ! git remote get-url "${remote}" >/dev/null 2>&1; then
+      print_error "Branch '${current}' has no upstream branch, and there is no remote '${remote}'."
+      print_hint "Add the remote with 'git remote add ${remote} <url>', or push to another remote with 'git push --set-upstream <remote> ${current}'."
+      return 1
+    fi
+
+    if ! _fetch "${remote}"; then
+      return 1
+    fi
+
+    target_ref="${head_ref}"
+    upstream_ref="refs/remotes/${remote}/${current}"
+    upstream_name="${remote}/${current}"
+    upstream_commit="$(git rev-parse -q --verify "${upstream_ref}^{commit}" 2>/dev/null || true)"
+    set_upstream=true
+    print_info "Branch '${current}' has no upstream branch, so syncing with '${upstream_name}'."
   fi
 
-  newStashCount=$(git rev-list --walk-reflogs --count refs/stash 2> /dev/null)
-  if [ "${newStashCount:-0}" != "${initialStashCount:-0}" ]; then
-    git stash pop
+  # Pull only if the upstream branch has commits that are not in the current
+  # branch. After the pull, the current branch contains the upstream branch,
+  # so the push is a fast-forward.
+  pulled=false
+  if [ -n "${upstream_commit}" ] \
+    && ! git merge-base --is-ancestor "${upstream_commit}" "${old_head}"; then
+    if ! _pull; then
+      return 1
+    fi
+    pulled=true
   fi
+
+  if ! _push; then
+    return 1
+  fi
+  return 0
 }
 
 main "$@"

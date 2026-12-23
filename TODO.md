@@ -89,7 +89,7 @@ each command.
 ## Pushing and pulling
 - [x] `git down`
 - [ ] `git up`
-- [ ] `git sync`
+- [x] `git sync`
 - [x] `git push-all`
 - [x] `git rebase-all`
 - [ ] `git upstream`
