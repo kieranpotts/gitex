@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-history - Show the commit history of HEAD in a paged graph.
+# git-history - Show a paged graph of all commits reachable from HEAD.
 #
 # Usage:
 #   $ git history [--no-color]

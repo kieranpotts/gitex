@@ -13,7 +13,7 @@ set -eu
 #
 # Then every local tag that is on none of the remotes is deleted. Careful, any
 # tag that you have created locally, but not yet pushed, is deleted too. The
-# commit that each deleted tag pointed to is reported, so that it can be
+# object ID of each deleted tag is reported, so that the tag can be
 # restored. No tag is deleted unless every remote was fetched, and its tags
 # listed, successfully. A tag that has been moved on a remote is not updated,
 # and the fetch of that remote fails.

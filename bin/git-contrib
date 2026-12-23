@@ -2,11 +2,7 @@
 set -eu
 
 #
-# git-contrib - List all contributors, ordered by their total commit count.
-#
-# This alias is configured to show email addresses (`--email`) and total
-# commit counts (`--summary`). The contributors are ordered by their commit
-# count (`--numbered`) – the biggest committers first.
+# git-contrib - List contributors by commit count, highest first.
 #
 # Usage:
 #   $ git contrib [--no-color]
@@ -21,6 +17,7 @@ main() {
   unexpected=""
   has_unexpected=false
 
+  # Keep scanning for --no-color after the first unexpected argument.
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
@@ -42,10 +39,8 @@ main() {
     return 1
   fi
 
-  # Check if there are any commits in the repository.
-  # If HEAD doesn't exist, the repository has no commits.
+  # Skip shortlog when the current branch has no commits.
   if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
-    # No commits - return successfully with no output.
     return 0
   fi
 

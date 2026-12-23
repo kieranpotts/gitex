@@ -2,18 +2,13 @@
 set -eu
 
 #
-# git-delete - Delete a local branch, but only if its changes have been merged
-# elsewhere.
+# git-delete - Delete a local branch.
 #
-# This is a safe delete operation. The branch is deleted only if it is fully
-# merged into its upstream branch, or into HEAD if it has no upstream. If it is
-# not fully merged, the user is warned and asked to confirm before the branch
-# is force-deleted. The upstream branch, if any, is not deleted.
+# Try `git branch --delete` first. If it fails, ask for confirmation before
+# forcing deletion. Leave the upstream branch untouched.
 #
-# If the branch name is not inputted, the user is shown a numbered list of the
-# local branches, most-recently-committed first, and prompted to pick one. The
-# list leaves out `main`, `master`, and any branch that is checked out in a
-# worktree. (A branch that is checked out in a worktree cannot be deleted.)
+# Without a branch name, offer a numbered list of local branches, newest
+# commit first. Exclude main, master, and branches checked out in a worktree.
 #
 # Usage:
 #   $ git delete [<branch>] [--no-color]
@@ -179,7 +174,7 @@ main() {
     return 1
   fi
 
-  # If no branch was named. Let the user pick one from a list.
+  # If no branch was named, let the user pick one from a list.
   if [ "${has_branch}" = false ]; then
     if ! _select_branch; then
       return 1
@@ -212,8 +207,7 @@ main() {
     return 0
   fi
 
-  # The safe delete failed, so the branch has commits that are not merged
-  # into its upstream, or into HEAD if it has no upstream.
+  # Treat a failed deletion as a possible merge check failure.
   print_warning "Branch '${branch}' is not fully merged."
   print_hint "Force-deleting it may lose commits that are not in any other branch."
   print_prompt "Force-delete branch '${branch}'? [y/N]"

@@ -3,15 +3,15 @@ set -eu
 
 #
 # git-up - Push the current branch's new commits up to its upstream branch,
-# else to a new branch of the same name on the default remote, which is then
+# else to the branch of the same name on the default remote, which is then
 # tracked.
 #
 # The remote is fetched first, with `--prune`, so that the command knows the
 # state of the upstream branch. If the upstream branch has commits that are
 # not in the current branch, nothing is pushed: if the current branch is only
 # behind, there is nothing to push; if the two have diverged, the command
-# fails. Annotated tags that point to the pushed commits are pushed too, with
-# `--follow-tags`.
+# fails. With `--follow-tags`, Git also pushes missing annotated tags that
+# point to commits in the branch's history.
 #
 # The upstream branch is pushed to whatever its name, and whichever remote it
 # is on. If the current branch tracks no upstream branch, it is pushed to the

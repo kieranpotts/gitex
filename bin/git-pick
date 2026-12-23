@@ -5,7 +5,7 @@ set -eu
 # git-pick - Shortcut for `git cherry-pick`. Pick one or more commits onto the
 # current branch. Parameters are forwarded to `git cherry-pick`.
 #
-# Every argument except `--no-color` and `--help` is forwarded unchanged to
+# Every argument except `--no-color`, `--help`, and `-h` is forwarded to
 # `git cherry-pick`, so that its options, such as `-x`, `-n`, and `-m <parent>`,
 # and its ranges of commits, such as `main..feature`, can all be used. Git's
 # own output is shown, without its advice on continuing a cherry-pick,

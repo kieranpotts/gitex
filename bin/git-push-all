@@ -356,7 +356,7 @@ EOF
   # Push the branches in a single push, with their full ref names, so that a
   # tag with the same name as a branch cannot be pushed instead, and so that
   # the push does not depend on the `push.default` setting. The branches that
-  # are up to date are pushed too, so that new tags on them are pushed. Git's
+  # are up to date are pushed too, so that new annotated tags are pushed. Git's
   # output is captured, in English, so that the result of each ref can be read
   # from it.
   push_status=0

@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-staged - List the files with changes staged for committing.
+# git-staged - Summarize staged changes by file.
 #
 # Lists each file whose copy in the staging index differs from its copy in the
 # last commit, with a count of the lines changed, followed by a summary line.

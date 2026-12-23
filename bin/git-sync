@@ -11,10 +11,9 @@ set -eu
 # current branch is rebased onto its upstream branch, with
 # `git rebase --fork-point`, as `git pull --rebase` does, if the upstream
 # branch has commits that are not in the current branch. No merge commit is
-# ever made. Then the current branch's new commits are pushed to the upstream
-# branch, together with any annotated tags that point to them, with
-# `--follow-tags`. After the rebase, the push is always a fast-forward, so it
-# is never forced.
+# ever made. Push with `--follow-tags` so missing annotated tags on commits
+# reachable from the current branch are pushed even when the branches are
+# already in sync. The push is never forced.
 #
 # The upstream branch is used whatever its name, and whichever remote it is on.
 # If the current branch tracks no upstream branch, it is synced with the branch

@@ -62,11 +62,9 @@ EOF
 
 main() {
 
-  # Parse options. Act on them only once the whole command line has been
-  # read, so their order doesn't matter. --help beats every usage error. Each
-  # argument is shifted off the front of the positional parameters, and each
-  # path is appended back to the end, so that only the paths remain once the
-  # loop ends.
+  # Shift each original argument off the front and append paths to the
+  # end. This leaves only the paths, in their original order.
+  # Defer errors so --help and --no-color work in any position.
   has_path=false
   help=false
   usage_error=""

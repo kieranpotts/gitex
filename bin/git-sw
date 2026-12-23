@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-sw - Shortcut for `git switch`. Options are forwarded.
+# git-sw - Forward all arguments to `git switch`.
 #
 # Usage:
 #   $ git sw [...]
@@ -11,7 +11,6 @@ set -eu
 #
 
 main() {
-  # Forward all options to git switch.
   git switch "$@"
 }
 

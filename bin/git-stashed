@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-stashed - Print the number of stash entries in the repository.
+# git-stashed - Print the number of entries in the repository's stash.
 #
 # The stash is shared across branches and linked worktrees. Print just the
 # count, including zero when the stash is empty.

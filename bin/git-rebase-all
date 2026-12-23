@@ -6,7 +6,7 @@ set -eu
 # the specified base branch.
 #
 # Every local branch other than the base branch is rebased onto the base
-# branch, one at a time, in the order of their names, with
+# branch, one at a time, in branch name order, with
 # `git rebase <base> <branch>`. A branch that already contains the base branch
 # is left as it is. A branch with no commits of its own is simply
 # fast-forwarded. Nothing is fetched, so the base branch is used as it is
@@ -488,7 +488,7 @@ EOF
     fi
   fi
 
-  # Act on each branch, and report it, in the order of their names.
+  # Process branches and report results in branch name order.
   failures=0
   while IFS=: read -r report_branch report_state report_commit report_worktree; do
     case "${report_state}" in

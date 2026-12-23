@@ -96,8 +96,8 @@ _changed_files() {
 
 # Save every change in the working tree, including untracked files, in a
 # commit on top of the given commit, and print the commit's hash. The changes
-# are staged in a temporary copy of the index, so the real index is never
-# changed. No commit hooks are run.
+# are staged in a temporary copy of the index. This saves the working copy
+# of each file and leaves the real index intact. No commit hooks are run.
 _create_savepoint() {
   parent_commit="$1"
   temp_index="$2"

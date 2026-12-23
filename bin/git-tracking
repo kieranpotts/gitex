@@ -2,8 +2,7 @@
 set -eu
 
 #
-# git-tracking - Same as `git branches` but also shows the names of the tracked
-# upstream branches.
+# git-tracking - List local branches and their upstreams, if configured.
 #
 # All the local branches are listed, by order of last commit, as for
 # `git branches`. Beside each branch that tracks an upstream branch is the name

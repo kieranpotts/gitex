@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-track - Start tracking new files, by staging them in the index. This is
+# git-track - Stage new, modified, and deleted files. This is
 # an alias for `git add` and the opposite of the `git untrack` alias.
 #
 # If a path is given, then the changes to the files at that path are staged,

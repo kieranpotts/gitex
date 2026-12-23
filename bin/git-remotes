@@ -11,8 +11,8 @@ set -eu
 # URL, marked `(fetch)`, and one line for each push URL, marked `(push)`.
 #
 # The URLs are shown as Git uses them, after any `url.<base>.insteadOf`
-# rewriting. Credentials that are embedded in a URL are hidden, so that the
-# list is safe to share. A password is replaced with `***`, eg.
+# rewriting. Tokens in URL paths or query strings remain visible.
+# A password is replaced with `***`, eg.
 # `https://user:***@example.com/repo.git`, and so is the user name of an
 # HTTP or HTTPS URL that has no password, which is often an access token, eg.
 # `https://***@example.com/repo.git`. Use `git remote get-url <name>` to get a

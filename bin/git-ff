@@ -6,10 +6,10 @@ set -eu
 # specified branch.
 #
 # The current branch is moved forward to the tip of the target branch, with
-# `git merge --ff-only`. No merge commit is ever made. The operation fails if
-# the current branch has commits that are not in the target branch, because
-# then a fast-forward is not possible. In that situation, one branch must be
-# rebased onto the other beforehand.
+# `git merge --ff-only`. No merge commit is ever made. If each branch has
+# commits the other lacks, the branches have diverged and the command fails.
+# If the current branch already contains the target, the command succeeds
+# without changing anything.
 #
 # The target branch may be a local branch, or a remote-tracking branch such as
 # `origin/main`. A local branch is preferred if both exist with the same name.

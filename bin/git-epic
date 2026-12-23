@@ -8,7 +8,7 @@ set -eu
 # The branch is named `[<pipeline>/]epic/[<id>-]<slug>`. Its worktree is
 # created beside the others, named after the branch with each `/` replaced by
 # `-`. The development trunk is fast-forwarded from the remote first, but only
-# in a clean worktree. The current worktree is never touched, and nothing is
+# if its worktree is clean or the trunk is not checked out. Nothing is
 # committed or pushed.
 #
 # Works only in a bare clone in `<project>/.bare`, with sibling worktrees, and
@@ -54,8 +54,7 @@ EOF
 
 main() {
 
-  # Parse options. Act on them only once the whole command line has been
-  # read, so their order doesn't matter. --help beats every other option.
+  # Recognize --help and --no-color in either order.
   help=false
 
   while [ $# -gt 0 ]; do
@@ -84,7 +83,7 @@ main() {
   #
   # - git-epic behaves exactly like git-temp, except that the branch name's
   #   type component is `epic`, not `temp`. Implement the logic once, in
-  #   lib/pipeline.sh, eg. as `start_branch <type> <slug> <id> <pipeline>`,
+  #   lib/pipeline.sh, e.g., as `start_branch <type> <slug> <id> <pipeline>`,
   #   and call it from both scripts with `epic` or `temp`. The notes in
   #   bin/git-temp describe each step: option parsing, slug validation, the
   #   layout check, the pipeline, the remote, the trunk fast-forward, the
@@ -98,7 +97,7 @@ main() {
   #   caller decides when to publish.
   #
   # - Test the shared behavior in full in one of the two test files, and
-  #   cover only the differences, ie. the type in the branch name and the
+  #   cover only the differences, i.e., the type in the branch name and the
   #   worktree path, in the other.
 
   print_error "git-epic is not implemented yet."

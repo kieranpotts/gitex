@@ -6,17 +6,12 @@ set -eu
 # keeping them in the working tree. This is an alias for `git rm --cached` and
 # the opposite of the `git track` alias.
 #
-# The files at the given path are removed from the index, so their deletion is
-# staged for the next commit, which removes them from the repository. The files
-# themselves are kept in the working tree, where Git then lists them as
-# untracked files, unless they are ignored. The path is relative to the current
-# directory, as for `git rm`, and it may be a file, a directory, or a glob
-# pattern.
+# For a committed file, Git stages its deletion for the next commit. For a
+# newly staged file, Git simply unstages the addition. In both cases, Git
+# lists the file as untracked unless it is ignored.
 #
-# A path is required. There is no form of the command that untracks every file
-# in the working tree, because committing the result would empty the
-# repository. Use `git untrack .` to untrack everything in the current
-# directory deliberately.
+# Specify one file, directory, or glob pattern relative to the current
+# directory. Use `git untrack .` to untrack everything in that directory.
 #
 # Git refuses to untrack a file whose staged content differs from both the
 # file in the working tree and the last commit, because that staged content

@@ -2,7 +2,7 @@
 set -eu
 
 #
-# gitex - Get help with using GitEx.
+# gitex - Show GitEx usage instructions, the installed version, or a list of commands.
 #
 # Usage:
 #   $ gitex [--version|-v] [--commands|-c] [--help|-h] [--no-color]

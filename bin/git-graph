@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-graph - Show a compact commit graph across all refs.
+# git-graph - Show a compact graph of commits reachable from all refs and HEAD.
 #
 # Usage:
 #   $ git graph [--no-color]

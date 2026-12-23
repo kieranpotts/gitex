@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-versions - List the version tags, sorted numerically.
+# git-versions - List version tags in numerical order, highest first.
 #
 # A version tag is one whose name starts with the lowercase letter "v",
 # followed by a digit, eg. `v1.2.0`. The highest version is at the top of the

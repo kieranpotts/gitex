@@ -157,6 +157,7 @@ main() {
     return 1
   fi
 
+  # Count all matching files, including those already marked "assume unchanged."
   count="$(printf '%s\n' "${files}" | grep -c '')"
   if [ "${count}" = 1 ]; then
     print_success "Ignoring changes to 1 file."

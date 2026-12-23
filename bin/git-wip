@@ -188,9 +188,8 @@ main() {
     return 1
   fi
 
-  # Git prints a summary of the commit. Its own error messages are passed
-  # through to the user. An amended WIP commit may become empty, if its changes
-  # have since been reverted, and that is allowed, so that it can be resumed.
+  # Pass through Git's summary and errors. If the user has reverted every
+  # change in the WIP commit, --allow-empty keeps it available for `git resume`.
   if _head_is_wip; then
     if [ "${has_message}" = true ]; then
       set -- --message "${message} - WIP"

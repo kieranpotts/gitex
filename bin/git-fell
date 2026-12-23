@@ -182,8 +182,8 @@ main() {
     return 1
   fi
 
-  # The local branch that shares the target's name is protected. For a
-  # remote-tracking target, eg. `origin/develop`, that is `develop`.
+  # Protect the corresponding local branch even for a remote-tracking target.
+  # For example, targeting `origin/develop` protects `develop`.
   case "${target_ref}" in
     refs/heads/*) target_local="${branch}" ;;
     *) target_local="${branch#*/}" ;;

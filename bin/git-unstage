@@ -2,15 +2,13 @@
 set -eu
 
 #
-# git-unstage - Remove all changes from the staging index, keeping them in the
-# working tree. This is an alias for `git reset`.
+# git-unstage - Unstage all changes without modifying the working tree.
 #
 # Every staged change in the whole repository is unstaged, even when the
 # command is run from a subdirectory, so that the index matches the last
-# commit again. The changes themselves are kept in the working tree, where they
-# can be staged again, so nothing is lost. Files that were newly staged become
-# untracked again. In a repository with no commits yet, every file is removed
-# from the index.
+# commit again. Edits that exist only in the index are lost.
+# Files that were newly staged become untracked again. In a repository with no
+# commits yet, every file is removed from the index.
 #
 # Unlike `git reset` with no arguments, the command does not cancel a merge,
 # cherry-pick, or revert that is in progress. It refuses to run while there are

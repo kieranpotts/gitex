@@ -275,7 +275,8 @@ main() {
   fi
 
   # Fixing up the last commit is the same as amending it. Git's own error
-  # messages, eg. from a rejecting pre-commit hook, are passed through.
+  # messages are passed through. If a hook rejects the commit, any changes
+  # staged by this command remain staged.
   if [ "${target}" = "${old_head}" ]; then
     if ! git commit --quiet --amend --no-edit; then
       print_error "Failed to fix up commit ${target_short}."

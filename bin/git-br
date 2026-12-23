@@ -6,9 +6,9 @@ set -eu
 # immediately, establishing remote tracking from the start of the branch's
 # existence.
 #
-# If the new branch name is not inputted, the user will be prompted for it.
+# Prompt for the branch name if it was omitted.
 #
-# This operation fails with an error if the branch name is already taken.
+# If branch creation fails, the push still runs with the current HEAD.
 #
 # Usage:
 #   $ git br [<branch>] [--no-color]
@@ -61,7 +61,7 @@ main() {
     return 1
   fi
 
-  # Create and checkout the new branch.
+  # Create and check out the new branch.
   git branch "${branch}" && git checkout "${branch}"
 
   # Determine the remote name to use (customizable via environment variable).

@@ -2,20 +2,13 @@
 set -eu
 
 #
-# git-default - Show the name of the default branch, as configured in the
-# upstream "origin" repo.
+# git-default - Show the default branch recorded in the local `origin/HEAD` ref.
 #
-# Prints the name of the branch that the local `origin/HEAD` ref points to, and
-# nothing else, so that the output can be captured by scripts, eg.
-# `branch="$(git default)"`. The name is never colored.
+# Print only the branch name, without color, so scripts can capture it.
+# This lookup never contacts the remote. If the ref is missing or stale,
+# fetch the remote branches before refreshing it.
 #
-# The remote is not contacted, so the answer can be out of date. `origin/HEAD`
-# is set when the repository is cloned, and it is not updated by `git fetch`
-# or `git pull`. If the default branch is later changed in the upstream
-# repository, or if the repository was not cloned but had the "origin" remote
-# added by hand, then run the following command to look up the default branch
-# on the remote and update `origin/HEAD`.
-#
+#   $ git fetch origin
 #   $ git remote set-head origin --auto
 #
 # The command fails if `origin/HEAD` is not set. It does not guess the default

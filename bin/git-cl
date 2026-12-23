@@ -2,16 +2,15 @@
 set -eu
 
 #
-# git-cl - Shortcut for `git clone`. Options are forwarded.
+# git-cl - Forward all arguments to `git clone`.
 #
 # Usage:
-#   $ git cl [...]
+#   $ git cl [<options>] <repository> [<directory>]
 #
 # Dependencies: (none)
 #
 
 main() {
-  # Forward all options to git clone.
   git clone "$@"
 }
 

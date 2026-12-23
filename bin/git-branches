@@ -4,11 +4,8 @@ set -eu
 #
 # git-branches - List all the local branches, by order of last commit.
 #
-# This is an alternative to `git branch`. It has nicer formatting and the
-# ordering is more useful. The most recently revised branches are at the top
-# of the list. Each branch is shown with the relative date of its last commit,
-# and branches that were last revised at the same time are listed in
-# alphabetical order.
+# List branches by descending committer date, breaking ties by branch name.
+# Show the date relative to the current time.
 #
 # As with `git branch`, the checked-out branch is marked with `*`, and a branch
 # that is checked out in another worktree is marked with `+`.

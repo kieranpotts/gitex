@@ -13,9 +13,10 @@ set -eu
 # commit can be reworded even when there are changes in the working tree, or
 # while changes are staged for the next commit.
 #
-# The reworded commit, and every later commit in the checked-out history, is
-# recreated with the same content, parents, and author. Merge commits are kept
-# as merge commits. Because only messages change, the recreated commits are
+# Git recreates the reworded commit and its descendants in the checked-out
+# history. Each commit keeps its content and author. Merge commits retain
+# parent order and point to the new hashes of any rewritten parents.
+# Because only messages change, the recreated commits are
 # made directly from their original trees, without checking anything out and
 # without the risk of conflicts. Git's commit hooks are not run. The commit
 # hashes change, so commits that have already been pushed will need to be

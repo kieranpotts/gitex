@@ -95,8 +95,9 @@ main() {
   #   each of them. Put `semver_parse` and `semver_bump` there too, because
   #   git-release validates versions the same way.
   #
-  # - Option parsing. Copy bin/git-author. `--pre` takes a value, which must
-  #   match `[a-z]*` and not be empty. Giving `--pre` twice is a usage error.
+  # - Option parsing. Copy bin/git-author. Reject an empty `--pre` value or
+  #   one matching the shell pattern `*[!a-z]*`. Giving `--pre` twice is a
+  #   usage error.
   #
   # - Preconditions. Refuse on a detached `HEAD`, or where the current branch
   #   is a test, ready, or release trunk, or is not a pipeline branch at all.

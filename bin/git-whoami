@@ -2,10 +2,10 @@
 set -eu
 
 #
-# git-whoami - Show the currently configured Git user.
+# git-whoami - Show the name and email address configured in Git.
 #
 # Local repository and global configuration are considered.
-# If no user is configured, "[not set]" is shown.
+# Empty values appear as "[not set]".
 #
 # Usage:
 #   $ git whoami [--no-color]

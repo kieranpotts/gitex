@@ -166,9 +166,8 @@ main() {
 
   if git rev-parse -q --verify HEAD^ >/dev/null 2>&1; then
 
-    # Move the branch back to the parent commit, and reset the index to match
-    # it, leaving the working tree as it is. Git's own error messages are
-    # passed through to the user.
+    # Move HEAD to the parent commit and reset the index to match it.
+    # Leave the working tree unchanged and pass through Git's errors.
     if ! git reset --quiet --mixed HEAD^; then
       print_error "Failed to undo the WIP commit."
       return 1

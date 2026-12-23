@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-recent - Show the last 25 commits in the history of HEAD.
+# git-recent - Show up to 25 commits from the history of HEAD.
 #
 # Use the same graph as `git history`, without Git's pager.
 #

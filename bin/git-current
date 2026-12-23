@@ -67,8 +67,8 @@ main() {
     return 1
   fi
 
-  # Strip the prefix by hand, rather than with `--short`, which would print
-  # `heads/<branch>` if a tag had the same name as the branch.
+  # Strip only refs/heads/. With a matching tag, `--short` can include
+  # an extra heads/ prefix.
   printf '%s\n' "${head_ref#refs/heads/}"
 }
 

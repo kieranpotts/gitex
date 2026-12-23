@@ -25,8 +25,8 @@ set -eu
 # and restored afterwards, staged changes included. Untracked files are left
 # in place. If the rebase would overwrite an untracked file, Git refuses and
 # nothing is changed. If the restored changes conflict with the pulled
-# commits, they are applied with conflict markers, and also kept in the stash
-# list.
+# commits, the stash is kept. Git may restore the working tree without
+# restoring the original index, or leave conflicts to resolve.
 #
 # If the rebase causes conflicts, it is aborted, the conflicting files are
 # listed, and the branch, the staging index, and the working tree are restored
@@ -162,8 +162,7 @@ _print_stash_hint() {
 
 main() {
 
-  # Parse options. Act on them only once the whole command line has been
-  # read, so their order doesn't matter. --help beats every usage error.
+  # Defer errors so --help and --no-color work in any position.
   help=false
   usage_error=""
 

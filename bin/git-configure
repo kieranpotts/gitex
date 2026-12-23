@@ -26,6 +26,8 @@ main() {
         disable_color
         ;;
       *)
+        # Remember the first invalid argument, even if empty, and keep
+        # scanning so a later --no-color applies to the error message.
         if [ "${has_unexpected}" = false ]; then
           unexpected="$1"
           has_unexpected=true

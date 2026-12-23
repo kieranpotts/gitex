@@ -2,8 +2,7 @@
 set -eu
 
 #
-# git-upstream - Show the name of the upstream branch that is tracked by the
-# current branch.
+# git-upstream - Show the name of the current branch's upstream.
 #
 # Prints the name of the upstream branch of the branch that is checked out in
 # the current worktree, and nothing else, so that the output can be captured by

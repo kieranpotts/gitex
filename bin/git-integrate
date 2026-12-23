@@ -2,8 +2,8 @@
 set -eu
 
 #
-# git-integrate - Integrate the checked-out branch into another branch of the
-# same delivery pipeline, using the strategy the pair of branches calls for.
+# git-integrate - Show help for the planned branch integration command.
+# The following description covers the planned behavior.
 #
 # A temp branch is rebased onto the development trunk, then the trunk is
 # fast-forwarded. An epic branch has the trunk merged into it, then it is

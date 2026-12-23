@@ -2,12 +2,12 @@
 set -eu
 
 #
-# git-cm - Easier way to make commits.
+# git-cm - Commit staged changes or stage and commit all changes.
 #
 # If changes have been staged, then only those changes are committed, and other
 # changes are left in the working tree. If no changes have been staged, then
 # all the changes in the whole working tree, including new untracked files, are
-# staged and committed in full. Ignored files are not committed.
+# staged and committed in full. Git skips ignored untracked files.
 #
 # If a message is given, then it is used as the commit message. Otherwise, the
 # user is prompted to enter a one-line message. If there is nothing to commit,
@@ -137,8 +137,7 @@ main() {
     stage_all=true
   fi
 
-  # Prompt for a message, if none was given, before anything is staged. So
-  # nothing is changed if the user gives no message.
+  # Prompt before staging so an empty answer leaves the index unchanged.
   if [ "${has_message}" = false ]; then
     print_prompt "Commit message:"
     read -r message || true
@@ -154,8 +153,7 @@ main() {
     return 1
   fi
 
-  # Git prints a summary of the new commit. Its own error messages, eg. from a
-  # rejecting pre-commit hook, are passed through to the user.
+  # Pass through Git's commit summary and any errors from Git or its hooks.
   if ! git commit --message "${message}"; then
     print_error "Failed to commit the changes."
     if [ "${stage_all}" = true ]; then

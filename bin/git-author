@@ -142,7 +142,7 @@ main() {
     # Amend commit with new author.
     git commit --quiet --amend --author "${author_name} <${author_email}>" --no-edit
 
-    # New commit hash.
+    # Capture the amended commit before switching back to the branch.
     new_rev=$(git rev-parse HEAD)
     print_info "New commit hash is ${new_rev}."
 

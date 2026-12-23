@@ -4,7 +4,7 @@ set -eu
 #
 # git-fetched - Show fetched commits that are missing from HEAD.
 #
-# Read the tips from the most recent fetch without contacting a remote.
+# Read all tips in FETCH_HEAD without contacting a remote.
 #
 # Usage:
 #   $ git fetched [--no-color]

@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-state - Concise view of `git status`.
+# git-state - Show the current branch and changed files in short format.
 #
 # Shows the state of the working tree and the staging index in the short format
 # of `git status`, with a header line that adds the name of the current branch

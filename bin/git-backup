@@ -19,8 +19,8 @@ set -eu
 # made.
 #
 # Only local branches can be backed up. If no branch is named, the current
-# branch is backed up. The command fails if `HEAD` is detached, or if the
-# current branch has no commits yet.
+# branch is backed up. This default requires an attached HEAD and at least
+# one commit on the current branch.
 #
 # Usage:
 #   $ git backup [<branch>] [--no-color]

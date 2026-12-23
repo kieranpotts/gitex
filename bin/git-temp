@@ -8,7 +8,7 @@ set -eu
 # The branch is named `[<pipeline>/]temp/[<id>-]<slug>`. Its worktree is
 # created beside the others, named after the branch with each `/` replaced by
 # `-`. The development trunk is fast-forwarded from the remote first, but only
-# in a clean worktree. The current worktree is never touched, and nothing is
+# if its worktree is clean or the trunk is not checked out. Nothing is
 # committed or pushed.
 #
 # Works only in a bare clone in `<project>/.bare`, with sibling worktrees, and
@@ -54,8 +54,7 @@ EOF
 
 main() {
 
-  # Parse options. Act on them only once the whole command line has been
-  # read, so their order doesn't matter. --help beats every other option.
+  # Recognize --help and --no-color in either order.
   help=false
 
   while [ $# -gt 0 ]; do
@@ -84,7 +83,7 @@ main() {
   #
   # - Shared code. git-temp and git-epic differ only in the `temp` or `epic`
   #   component of the branch name. Put the logic they share in a new
-  #   lib/pipeline.sh, eg. as `start_branch <type> <slug> <id> <pipeline>`, so
+  #   lib/pipeline.sh, e.g., as `start_branch <type> <slug> <id> <pipeline>`, so
   #   each script just parses its options and calls it. git-integrate,
   #   git-bump, and git-release need most of the same helpers. Without
   #   `local`, prefix each helper's variables with its own name, so that they
@@ -102,7 +101,7 @@ main() {
   #   `git check-ref-format --branch "${branch}"`, which also catches a bad
   #   `--id`.
   #
-  # - Layout check, eg. `require_bare_layout` in lib/pipeline.sh. Refuse
+  # - Layout check, e.g., `require_bare_layout` in lib/pipeline.sh. Refuse
   #   unless `git rev-parse --path-format=absolute --git-common-dir` ends in
   #   `/.bare`, and the parent of `git rev-parse --show-toplevel` is the same
   #   directory as the parent of the common dir. That directory is
@@ -111,7 +110,7 @@ main() {
   #   Git treats the repository as bare and `--show-toplevel` fails. Decide
   #   whether to refuse there, or to fall back to the `default` worktree.
   #
-  # - Pipeline, eg. `pipeline_of` and `pipeline_from_context`. Take
+  # - Pipeline, e.g., `pipeline_of` and `pipeline_from_context`. Take
   #   `--pipeline` verbatim where given. Otherwise read the current branch
   #   with `git symbolic-ref --quiet --short HEAD`, or where that fails
   #   (detached `HEAD`), run it with `-C "<project>/default"`. Map the branch
@@ -130,7 +129,7 @@ main() {
   #   `refs/heads/${trunk}` or `refs/remotes/${remote}/${trunk}` exists, with
   #   `git rev-parse -q --verify`.
   #
-  # - Fast-forwarding the trunk, eg. `worktree_of`, `require_clean`, and
+  # - Fast-forwarding the trunk, e.g., `worktree_of`, `require_clean`, and
   #   `ff_from_remote`. Find the trunk's worktree with awk, which copes with
   #   spaces in paths:
   #     git worktree list --porcelain | awk -v ref="refs/heads/${trunk}" '

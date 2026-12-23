@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-working - List the files with unstaged changes in the working tree.
+# git-working - Summarize unstaged changes by file.
 #
 # Lists each tracked file whose copy in the working tree differs from its copy
 # in the staging index, with a count of the lines changed, followed by a

@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-unamend - Undo the prior `git amend` or `git commit --amend` operation.
+# git-unamend - Undo the last amend and keep its changes staged.
 #
 # Changes amended to the last commit will be returned to the staging index.
 # This command will fail if the previous operation was not an amend.
@@ -41,14 +41,8 @@ main() {
     return 1
   fi
 
-  # `HEAD@{1}` refers to the previous state in the reflog. So, when you run
-  # `git reset "HEAD@{1}"` twice, the second time `HEAD@{1}` will refer to
-  # the first `git reset` operation. We want this alias, `git unamend`, to
-  # work only when `HEAD@{1}` is a `git commit --amend` operation.
-  #
-  # We can check if the last operation was a `commit --amend` by examining
-  # the reflog. When a commit is amended, the reflog message contains the
-  # text "commit (amend)".
+  # Check the latest reflog entry for an amend before restoring HEAD@{1}.
+  # The reset records its own entry, so a second call will fail.
 
   last_reflog_msg=$(git reflog -1 --format="%gs")
 

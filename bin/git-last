@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-last - Show the last commit and its file statistics.
+# git-last - Show the commit at HEAD and its file statistics.
 #
 # Usage:
 #   $ git last [--no-color]

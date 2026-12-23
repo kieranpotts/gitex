@@ -2,7 +2,7 @@
 set -eu
 
 #
-# git-ignored - List the tracked files whose local changes are ignored.
+# git-ignored - List tracked files marked "assume unchanged" in the index.
 #
 # Lists each tracked file that has been marked "assume unchanged" in the
 # staging index, eg. by `git ignore`, one path per line. Git does not check

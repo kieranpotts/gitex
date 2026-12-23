@@ -43,6 +43,7 @@ main() {
   fi
   log_git --no-pager diff --stat "${base}" --
 
+  # Match the whole tree with :/ and print paths relative to its root.
   # Git quotes unusual names, so each untracked file occupies one line.
   untracked=$(git ls-files --others --exclude-standard --full-name -- ':/')
   if [ -n "${untracked}" ]; then

@@ -12,10 +12,9 @@ set -eu
 # message prepared by Git that lists the squashed commits. The history of the
 # current branch is not rewritten, and the given branch is left unchanged.
 #
-# The `--ff` flag is always passed to `git merge`, so that the command works
-# whatever the `merge.ff` setting. With `merge.ff` set to `false`, Git would
-# refuse to combine `--squash` with the implied `--no-ff`, and with `merge.ff`
-# set to `only`, Git would refuse to squash branches that have diverged. See
+# Pass `--ff` to override `merge.ff` for this merge. The `false` setting
+# implies `--no-ff`, which conflicts with `--squash`. The `only` setting
+# prevents squashing branches that have diverged. See
 # https://stackoverflow.com/a/14322024 for the reasoning.
 #
 # The branch may be a local branch, or a remote-tracking branch such as

@@ -4,7 +4,8 @@ set -eu
 #
 # git-filelog - Show the commit history of a file, following renames.
 #
-# Prompt for a path if none is given. Use `--` before a leading dash.
+# Prompt for a path if none is given. Use `--` before a path that starts
+# with a dash.
 #
 # Usage:
 #   $ git filelog [<path>] [--no-color]

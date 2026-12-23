@@ -2,9 +2,9 @@
 set -eu
 
 #
-# git-release - Release a version, by tagging its version commit,
-# fast-forwarding the release-ready trunk to the tag, and fast-forwarding the
-# release trunk to match, each in its own worktree.
+# git-release - Show help or report that releases are not implemented yet.
+#
+# The following notes describe the planned release behavior.
 #
 # The version commit is the one commit on the source trunk (`test`, else
 # `dev`) whose subject is `version: <version>`. A pre-release is tagged, but
