@@ -4,16 +4,24 @@ set -eu
 #
 # git-cm - Easier way to make commits.
 #
-# If changes have been staged, only those changes will be committed, and other
-# changes will be left in the working tree. If no changes have been staged, all
-# changes in the working tree will be automatically staged before being committed
-# in full.
+# If changes have been staged, then only those changes are committed, and other
+# changes are left in the working tree. If no changes have been staged, then
+# all the changes in the whole working tree, including new untracked files, are
+# staged and committed in full. Ignored files are not committed.
 #
-# Files that should remain untracked will need to be added to `gitignore`
-# rules. See https://git-scm.com/docs/gitignore.
+# If a message is given, then it is used as the commit message. Otherwise, the
+# user is prompted to enter a one-line message. If there is nothing to commit,
+# then the command says so and succeeds, without prompting for a message.
+#
+# Files that should remain untracked need to be covered by `gitignore` rules.
+# See https://git-scm.com/docs/gitignore.
 #
 # Usage:
 #   $ git cm [<msg>] [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -21,64 +29,140 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git cm [<msg>] [--no-color]
+
+Commit the staged changes. If nothing is staged, stage and commit all the
+changes in the working tree, including new untracked files. If no message
+is given, prompt for one.
+
+Quote a message that contains spaces. A message that begins with a dash
+must be entered at the prompt, so that it is not taken for an option.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git cm "Fix the login form"
+  $ git cm
+EOF
+}
+
+# Succeed if the given message contains at least one character that is not
+# whitespace. Git refuses to make a commit with an empty message.
+_has_text() {
+  case "$1" in
+    *[![:space:]]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  message=""
+  has_message=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_message}" = false ]; then
+          message="$1"
+          has_message=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-cm accepts no arguments other than --no-color."
+  # An empty message must not fall through to the prompt.
+  if [ "${has_message}" = true ] && ! _has_text "${message}" && [ -z "${usage_error}" ]; then
+    usage_error="Commit message cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git cm --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-
-  # Capture optional message from the command line.
-  msg="${1}"
-
-  # Print an empty line before the command's main output.
-  printf "\n"
-
-  # If the user has supplied a commit message, commit it verbatim.
-  if [ -n "${msg}" ]; then
-
-    staged=$(git diff --stat --cached)
-    if [ -z "${staged}" ]; then
-      if color_enabled 1; then
-        printf "%bgit add --all%b\n" "${DIM}" "${RESET}"
-      else
-        printf "git add --all\n"
-      fi
-      git add --all
-    fi
-
-    if color_enabled 1; then
-      printf "%bgit commit --quiet --message \"%s\"%b\n" "${DIM}" "${msg}" "${RESET}"
-    else
-      printf "git commit --quiet --message \"%s\"\n" "${msg}"
-    fi
-    git commit --quiet --message "${msg}"
-
-    exit 0
-
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
   fi
 
-  # TODO: Else prompt the user for the commit message.
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git cm' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
+
+  # If changes have been staged, then commit only those. Otherwise, stage every
+  # change in the whole working tree. `git status` covers the whole working
+  # tree, even when run from a subdirectory, and the untracked files are listed
+  # whatever the user's `status.showUntrackedFiles` setting.
+  stage_all=false
+  if git diff --cached --quiet 2>/dev/null; then
+    if [ -z "$(git status --porcelain --untracked-files=normal 2>/dev/null)" ]; then
+      print_info "There's nothing to commit. The working tree is clean."
+      return 0
+    fi
+    stage_all=true
+  fi
+
+  # Prompt for a message, if none was given, before anything is staged. So
+  # nothing is changed if the user gives no message.
+  if [ "${has_message}" = false ]; then
+    print_prompt "Commit message:"
+    read -r message || true
+    if ! _has_text "${message}"; then
+      print_error "Commit message cannot be empty."
+      print_hint "Nothing was committed."
+      return 1
+    fi
+  fi
+
+  if [ "${stage_all}" = true ] && ! git add --all; then
+    print_error "Failed to stage the changes in the working tree."
+    return 1
+  fi
+
+  # Git prints a summary of the new commit. Its own error messages, eg. from a
+  # rejecting pre-commit hook, are passed through to the user.
+  if ! git commit --message "${message}"; then
+    print_error "Failed to commit the changes."
+    if [ "${stage_all}" = true ]; then
+      print_hint "The changes in the working tree were staged, and remain staged."
+    fi
+    return 1
+  fi
 }
 
 main "$@"

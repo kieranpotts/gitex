@@ -64,7 +64,7 @@ each command.
 - [ ] `git unignore`
 
 ## Committing
-- [ ] `git cm`
+- [x] `git cm`
 - [ ] `git wip`
 - [ ] `git resume`
 
