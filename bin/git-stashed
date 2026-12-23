@@ -2,7 +2,10 @@
 set -eu
 
 #
-# git-stashed - Show the current number of entries in the stash.
+# git-stashed - Print the number of stash entries in the repository.
+#
+# The stash is shared across branches and linked worktrees. Print just the
+# count, including zero when the stash is empty.
 #
 # Usage:
 #   $ git stashed [--no-color]
@@ -38,9 +41,19 @@ main() {
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    print_hint "Run 'git stashed' inside a Git repository."
+    return 1
+  fi
 
-  git status --show-stash
+  # Each stash entry is a reflog entry, even if two point to the same commit.
+  if git reflog exists refs/stash; then
+    git --no-pager rev-list --walk-reflogs --count refs/stash --
+  else
+    print_info "0"
+  fi
+  return 0
 }
 
 main "$@"

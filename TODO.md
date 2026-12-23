@@ -97,7 +97,7 @@ each command.
 - [x] `git download`
 
 ## Stashing
-- [ ] `git stashed`
+- [x] `git stashed`
 - [ ] Other stash aliases (Planned)
 
 ## Logs
