@@ -2,12 +2,51 @@
 set -eu
 
 #
-# git-rebase-all - Rebase all local branches on a base branch. Defaults
-# to using the `main` branch as the target base branch, unless otherwise
-# specified.
+# git-rebase-all - Rebase all local branches onto the default branch, or onto
+# the specified base branch.
+#
+# Every local branch other than the base branch is rebased onto the base
+# branch, one at a time, in the order of their names, with
+# `git rebase <base> <branch>`. A branch that already contains the base branch
+# is left as it is. A branch with no commits of its own is simply
+# fast-forwarded. Nothing is fetched, so the base branch is used as it is
+# locally.
+#
+# The base branch may be a local branch, or a remote-tracking branch such as
+# `origin/main`. A local branch is preferred if both exist with the same name.
+# If no branch is named, the default branch is used. That is the branch that
+# the local `origin/HEAD` ref points to or, if that ref is not set, a local
+# `main` or `master` branch. If there is no local copy of the default branch,
+# its remote-tracking branch is used instead.
+#
+# A branch that is checked out in another worktree is skipped. Rebasing it
+# would leave that worktree out of step with its branch.
+#
+# Each branch is checked out in turn to be rebased. Staged and working changes,
+# and untracked files, are stashed first, and restored afterwards, staged
+# changes included. Ignored files are left in place. At the end, the branch
+# that was checked out before is checked out again, even if some branches
+# failed. If the restored changes conflict with the rebased commits, they are
+# applied with conflict markers, and also kept in the stash list.
+#
+# If the rebase of a branch causes conflicts, or fails for another reason, it
+# is aborted, the branch is left as it was, and the other branches are still
+# rebased. Each branch is reported on its own line: rebased, fast-forwarded,
+# already up to date, skipped with the reason, or failed. The command exits
+# with status 1 if any branch failed.
+#
+# The rebased commits get new hashes. A warning is shown for each rebased
+# branch that had commits that were already pushed to a remote.
+#
+# The command fails if `HEAD` is detached, if the current branch has no commits
+# yet, or if a merge, rebase, cherry-pick, revert, or bisect is in progress.
 #
 # Usage:
 #   $ git rebase-all [<base>] [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -15,49 +54,484 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git rebase-all [<base>] [--no-color]
+
+Rebase every local branch onto the given base branch or, if no branch is
+given, onto the default branch. Each branch is checked out in turn, and the
+current branch is checked out again at the end. Uncommitted changes and
+untracked files are stashed, and restored afterwards. A branch whose rebase
+causes conflicts is left as it was, and the other branches are still rebased.
+Branches that are checked out in other worktrees are skipped.
+
+Arguments:
+  <base>      The branch to rebase onto. Defaults to the default branch.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git rebase-all
+  $ git rebase-all develop
+  $ git rebase-all origin/main
+EOF
+}
+
+# Print the name of the operation in progress, if any, that switching branches
+# would interfere with. Print nothing if none is in progress.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  elif [ -f "$(git rev-parse --git-path BISECT_LOG)" ]; then
+    printf '%s\n' "bisect"
+  fi
+  return 0
+}
+
+# Print the name of the default branch. Read it from the local `origin/HEAD`
+# ref or, if that is not set, fall back on a local `main` or `master` branch.
+# Return 1 if the default branch cannot be determined.
+_default_branch() {
+  default_ref="$(git symbolic-ref --quiet refs/remotes/origin/HEAD 2>/dev/null || true)"
+
+  # Strip the prefix by hand, rather than with `--short`, which would print
+  # `remotes/origin/<branch>` if a local branch were named `origin/<branch>`.
+  case "${default_ref}" in
+    refs/remotes/origin/?*)
+      printf '%s\n' "${default_ref#refs/remotes/origin/}"
+      return 0
+      ;;
+  esac
+
+  for default_candidate in main master; do
+    if git show-ref --verify --quiet "refs/heads/${default_candidate}"; then
+      printf '%s\n' "${default_candidate}"
+      return 0
+    fi
+  done
+
+  return 1
+}
+
+# Print the full ref name of the given branch, preferring a local branch over
+# a remote-tracking branch of the same name. Return 1 if neither exists.
+# Usage: _resolve_branch "<branch>"
+_resolve_branch() {
+  if git show-ref --verify --quiet "refs/heads/$1"; then
+    printf 'refs/heads/%s\n' "$1"
+    return 0
+  fi
+
+  if git show-ref --verify --quiet "refs/remotes/$1"; then
+    printf 'refs/remotes/%s\n' "$1"
+    return 0
+  fi
+
+  return 1
+}
+
+# Print the path of the worktree in which the given branch is checked out, if
+# it is checked out in one, from the list in `worktree_list`.
+# Usage: _worktree_of "<full branch ref>"
+_worktree_of() {
+  worktree_path=""
+  while IFS= read -r worktree_line; do
+    case "${worktree_line}" in
+      "worktree "*)
+        worktree_path="${worktree_line#worktree }"
+        ;;
+      "branch $1")
+        printf '%s\n' "${worktree_path}"
+        return 0
+        ;;
+    esac
+  done <<EOF
+${worktree_list}
+EOF
+  return 0
+}
+
+# Print the output of a failed Git command to stderr, without Git's hints,
+# which advise on continuing a rebase that has since been aborted.
+# Usage: _print_git_errors "<output>"
+_print_git_errors() {
+  printf '%s\n' "$1" | grep -v -e '^hint:' -e '^$' >&2 || true
+  return 0
+}
+
+# Print "1 <noun>" or "<count> <noun>s".
+# Usage: _count "<count>" "<noun>"
+_count() {
+  if [ "$1" -eq 1 ]; then
+    printf '%s %s\n' "$1" "$2"
+  else
+    printf '%s %ss\n' "$1" "$2"
+  fi
+  return 0
+}
+
+# Undo a failed rebase of a branch. Abort the rebase, if it is still in
+# progress, then check that the branch still points to the commit it pointed
+# to before. Return 1 if the branch cannot be restored.
+# Usage: _undo_rebase "<branch>" "<original commit>"
+_undo_rebase() {
+  if [ "$(_operation_in_progress)" = rebase ] \
+    && ! git rebase --abort >/dev/null 2>&1; then
+    return 1
+  fi
+  if [ -n "$(_operation_in_progress)" ]; then
+    return 1
+  fi
+  if [ "$(git rev-parse -q --verify "refs/heads/$1" 2>/dev/null || true)" != "$2" ]; then
+    return 1
+  fi
+  return 0
+}
+
+# Restore the changes that were stashed before the rebases, staged changes
+# included, then drop them from the stash list. If the staging index cannot be
+# restored, restore the working changes only, keep the changes in the stash
+# list, and set `restored_unstaged`. Return 1, keeping the changes in the stash
+# list, if the working changes conflict with the rebased commits.
+_restore_changes() {
+  restored_unstaged=false
+  if [ -z "${stash_commit}" ]; then
+    return 0
+  fi
+
+  # Git refuses to restore the staging index before it touches the working
+  # tree, so the working tree is still clean if `--index` fails that way.
+  if ! git stash apply --index --quiet "${stash_commit}" >/dev/null 2>&1; then
+    if ! git diff --quiet 2>/dev/null || ! git diff --cached --quiet 2>/dev/null \
+      || ! git stash apply --quiet "${stash_commit}" >/dev/null 2>&1; then
+      return 1
+    fi
+    restored_unstaged=true
+    return 0
+  fi
+
+  if [ "$(git rev-parse -q --verify refs/stash 2>/dev/null || true)" = "${stash_commit}" ]; then
+    git stash drop --quiet >/dev/null 2>&1 || true
+  fi
+  return 0
+}
+
+# Print a hint on restoring the changes that were stashed before the rebases,
+# if there were any.
+_print_stash_hint() {
+  if [ -n "${stash_commit}" ]; then
+    print_hint "Your uncommitted changes are saved in the stash. Run 'git stash pop --index' to restore them."
+  fi
+  return 0
+}
+
+# Rebase a branch onto the base branch, and report the result. Count a failure
+# in `failures`. Return 1 only if the failed rebase cannot be undone, so that
+# no other branch can be rebased.
+# Usage: _rebase_branch "<branch>" "<original commit>"
+_rebase_branch() {
+  own_count="$(git rev-list --count "${base_commit}..$2")"
+  unpushed_count="$(git rev-list --count "$2" "^${base_commit}" --not --remotes)"
+
+  # Name the base branch by its full ref name, so that a tag with the same
+  # name cannot be picked instead. The branch to rebase is named by its short
+  # name, which Git looks up as a local branch first, and which Git must have
+  # to rebase the branch rather than a detached HEAD. `rebase.updateRefs` is
+  # turned off, so that no other branch is moved. Git's output is captured, in
+  # English so that its hints can be recognized, because its advice on
+  # continuing the rebase does not apply once the rebase has been aborted.
+  if rebase_output="$(LC_ALL=C GIT_REFLOG_ACTION=rebase-all \
+    git -c rebase.updateRefs=false rebase --quiet --no-autostash \
+    "${base_ref}" "$1" 2>&1)"; then
+    new_commit="$(git rev-parse "refs/heads/$1")"
+    new_count="$(git rev-list --count "${base_commit}..${new_commit}")"
+    range="$(git rev-parse --short "$2")..$(git rev-parse --short "${new_commit}")"
+
+    if [ "${own_count}" -eq 0 ]; then
+      print_success "Fast-forwarded '$1' to '${base}' (${range})."
+      return 0
+    fi
+
+    print_success "Rebased '$1' onto '${base}' (${range}, $(_count "${new_count}" commit))."
+    dropped_count=$((own_count - new_count))
+    if [ "${dropped_count}" -eq 1 ]; then
+      print_info "1 commit was left out, because its changes are already in '${base}'."
+    elif [ "${dropped_count}" -gt 1 ]; then
+      print_info "${dropped_count} commits were left out, because their changes are already in '${base}'."
+    fi
+
+    # Commits that have already been pushed need to be force-pushed.
+    if [ "${unpushed_count}" -lt "${own_count}" ]; then
+      print_warning "Branch '$1' had commits that were already pushed."
+      print_hint "Force-push '$1' to replace them, eg. by switching to it and running 'git up --force'."
+    fi
+    return 0
+  fi
+
+  failures=$((failures + 1))
+  conflicts="$(git diff --name-only --diff-filter=U 2>/dev/null || true)"
+
+  if ! _undo_rebase "$1" "$2"; then
+    _print_git_errors "${rebase_output}"
+    print_error "Failed to rebase '$1' onto '${base}', and to restore it."
+    print_hint "The remaining branches were not rebased. To restore '$1', run 'git rebase --abort' if a rebase is in progress, then switch to it and run 'git reset --keep $(git rev-parse --short "$2")'."
+    print_hint "Then return to your branch with 'git switch ${current}'."
+    _print_stash_hint
+    return 1
+  fi
+
+  if [ -n "${conflicts}" ]; then
+    print_error "Rebasing '$1' onto '${base}' causes conflicts."
+    printf '%s\n' "${conflicts}" | while IFS= read -r conflict; do
+      printf '  %s\n' "${conflict}" >&2
+    done
+    print_hint "Branch '$1' was not changed. To resolve the conflicts by hand, switch to it and run 'git rebase ${base}'."
+  else
+    _print_git_errors "${rebase_output}"
+    print_error "Failed to rebase '$1' onto '${base}'."
+    print_hint "Branch '$1' was not changed."
+  fi
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  base=""
+  has_base=false
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_base}" = false ]; then
+          base="$1"
+          has_base=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-rebase-all accepts no arguments other than --no-color."
+  # An empty argument must not fall back on the default branch.
+  if [ "${has_base}" = true ] && [ -z "${base}" ] && [ -z "${usage_error}" ]; then
+    usage_error="Branch name cannot be empty."
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git rebase-all --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  # Get the name of the base branch, default to main.
-  base_branch=${1:-main}
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git rebase-all' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  # Get the names of all local branches except the base branch
-  branches=$(git branch --format='%(refname:short)' | grep -v "^${base_branch}$")
+  # Switching branches now would interfere with the operation in progress.
+  operation="$(_operation_in_progress)"
+  if [ "${operation}" = bisect ]; then
+    print_error "A bisect is in progress."
+    print_hint "Finish the bisect with 'git bisect reset', then try again."
+    return 1
+  elif [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish the ${operation}, or abort it with 'git ${operation} --abort', then try again."
+    return 1
+  fi
 
-  # Rebase each branch on the base branch. Set the original author date (which
-  # is preserved by default) as the new committer date (which would otherwise
-  # be reset to the current time).
-  for branch in ${branches}; do
-    git checkout "${branch}"
-    git rebase --committer-date-is-author-date "${base_branch}"
-  done
+  # A branch must be checked out, to return to at the end. Strip the prefix by
+  # hand, rather than with `--short`, which would print `heads/<branch>` if a
+  # tag had the same name as the branch.
+  if ! head_ref="$(git symbolic-ref --quiet HEAD 2>/dev/null)"; then
+    print_error "HEAD is detached, so no branch is checked out."
+    print_hint "Switch to a branch first, eg. 'git switch main'."
+    return 1
+  fi
+  current="${head_ref#refs/heads/}"
 
-  # Switch back to the base branch.
-  git checkout "${base_branch}"
+  if ! git rev-parse -q --verify 'HEAD^{commit}' >/dev/null 2>&1; then
+    print_error "Branch '${current}' has no commits yet."
+    print_hint "Make a first commit, or switch to another branch, then try again."
+    return 1
+  fi
+
+  if [ "${has_base}" = false ]; then
+    if ! base="$(_default_branch)"; then
+      print_error "Cannot determine the default branch."
+      print_hint "Name the base branch, eg. 'git rebase-all main', or run 'git remote set-head origin --auto'."
+      return 1
+    fi
+
+    # Fall back on the remote-tracking branch if there is no local copy of
+    # the default branch.
+    if ! git show-ref --verify --quiet "refs/heads/${base}" \
+      && git show-ref --verify --quiet "refs/remotes/origin/${base}"; then
+      base="origin/${base}"
+    fi
+  fi
+
+  # The base branch must exist, locally or as a remote-tracking branch.
+  if ! base_ref="$(_resolve_branch "${base}")"; then
+    print_error "Branch '${base}' does not exist."
+    print_hint "Run 'git branch --all' to list the local and remote-tracking branches."
+    return 1
+  fi
+
+  if ! base_commit="$(git rev-parse -q --verify "${base_ref}^{commit}" 2>/dev/null)"; then
+    print_error "Branch '${base}' does not point to a commit."
+    return 1
+  fi
+
+  # Plan what to do with each branch, before anything is changed. Each line of
+  # the plan is "<branch>:<state>:<commit>:<worktree>". Branch names and
+  # commit hashes cannot contain colons, but a worktree's path can, so it comes
+  # last.
+  worktree_list="$(git worktree list --porcelain 2>/dev/null || true)"
+  branch_list="$(git for-each-ref --format='%(refname) %(objectname)' refs/heads/ 2>/dev/null || true)"
+  plan=""
+  rebase_count=0
+  while read -r plan_ref plan_commit; do
+    if [ -z "${plan_ref}" ] || [ "${plan_ref}" = "${base_ref}" ]; then
+      continue
+    fi
+    plan_worktree=""
+    if [ "${plan_ref}" != "${head_ref}" ]; then
+      plan_worktree="$(_worktree_of "${plan_ref}")"
+    fi
+    if [ -n "${plan_worktree}" ]; then
+      plan_state="worktree"
+    elif git merge-base --is-ancestor "${base_commit}" "${plan_commit}"; then
+      plan_state="current"
+    else
+      plan_state="rebase"
+      rebase_count=$((rebase_count + 1))
+    fi
+    plan="${plan}${plan_ref#refs/heads/}:${plan_state}:${plan_commit}:${plan_worktree}
+"
+  done <<EOF
+${branch_list}
+EOF
+
+  if [ -z "${plan}" ]; then
+    print_info "There are no branches to rebase onto '${base}'."
+    return 0
+  fi
+
+  # Work from the top of the working tree, which every branch has, rather than
+  # from a subdirectory, which a branch might not have.
+  if ! top_level="$(git rev-parse --show-toplevel 2>/dev/null)" || ! cd "${top_level}"; then
+    print_error "Cannot find the top of the working tree."
+    return 1
+  fi
+
+  # Stash the staged and working changes, and the untracked files, so that the
+  # branches can be checked out, and the changes restored exactly afterwards.
+  # Until then, they are kept safe in the stash list. Untracked files are
+  # stashed too, because Git cannot abort a rebase that would overwrite one,
+  # which would leave a branch stuck halfway through its rebase. Ignored files
+  # are left in place.
+  stash_commit=""
+  if [ "${rebase_count}" -gt 0 ] \
+    && [ -n "$(git status --porcelain --untracked-files=all 2>/dev/null)" ]; then
+    old_stash="$(git rev-parse -q --verify refs/stash 2>/dev/null || true)"
+    if ! stash_output="$(git stash push --quiet --include-untracked \
+      --message "git rebase-all: uncommitted changes on '${current}'" 2>&1)"; then
+      _print_git_errors "${stash_output}"
+      print_error "Failed to stash the uncommitted changes."
+      print_hint "Nothing was changed. Commit or stash them yourself, then try again."
+      return 1
+    fi
+    stash_commit="$(git rev-parse -q --verify refs/stash 2>/dev/null || true)"
+    if [ "${stash_commit}" = "${old_stash}" ]; then
+      stash_commit=""
+    fi
+  fi
+
+  # Act on each branch, and report it, in the order of their names.
+  failures=0
+  while IFS=: read -r report_branch report_state report_commit report_worktree; do
+    case "${report_state}" in
+      worktree)
+        print_info "Skipped '${report_branch}', which is checked out in another worktree, at '${report_worktree}'."
+        ;;
+      current)
+        print_info "Already up to date. Branch '${report_branch}' contains '${base}'."
+        ;;
+      rebase)
+        if ! _rebase_branch "${report_branch}" "${report_commit}"; then
+          return 1
+        fi
+        ;;
+    esac
+  done <<EOF
+${plan}
+EOF
+
+  # Return to the branch that was checked out before, even if some branches
+  # failed.
+  if [ "$(git symbolic-ref --quiet HEAD 2>/dev/null || true)" != "${head_ref}" ]; then
+    if ! checkout_output="$(git checkout --quiet "${current}" -- 2>&1)"; then
+      _print_git_errors "${checkout_output}"
+      print_error "Failed to switch back to branch '${current}'."
+      print_hint "Switch back with 'git switch ${current}'."
+      _print_stash_hint
+      return 1
+    fi
+  fi
+
+  if ! _restore_changes; then
+    print_warning "Your uncommitted changes conflict with the rebased commits, and were kept in the stash."
+    print_hint "Resolve the conflicts in the working tree, then drop the stash entry with 'git stash drop'."
+  elif [ "${restored_unstaged}" = true ]; then
+    print_warning "Your staged changes conflict with the rebased commits, and were kept in the stash."
+    print_hint "Your working changes were restored, but not your staged changes. Drop the stash entry with 'git stash drop' once you no longer need it."
+  fi
+
+  if [ "${failures}" -gt 0 ]; then
+    return 1
+  fi
+  return 0
 }
 
 main "$@"

@@ -91,7 +91,7 @@ each command.
 - [ ] `git up`
 - [ ] `git sync`
 - [x] `git push-all`
-- [ ] `git rebase-all`
+- [x] `git rebase-all`
 - [ ] `git upstream`
 - [ ] `git remotes`
 - [x] `git download`
