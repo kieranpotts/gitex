@@ -65,7 +65,7 @@ each command.
 
 ## Committing
 - [x] `git cm`
-- [ ] `git wip`
+- [x] `git wip`
 - [x] `git resume`
 
 ## Redoing commits

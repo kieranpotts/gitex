@@ -4,20 +4,30 @@ set -eu
 #
 # git-wip - Save work-in-progress.
 #
-# Creates a commit, with the contents of both the staging index and the working
-# directory, and with the specified message suffixed with " - WIP". If no
-# comment is provided, the commit message will be "WIP".
+# Stages every change in the whole working tree, including new untracked files,
+# and commits the changes together with any that were already staged. Ignored
+# files are not committed. The purpose of this alias is to allow quick saving,
+# and backing up to a remote repository, of unfinished work. Continue where you
+# left off with `git resume`, which undoes the WIP commit and restores its
+# changes to the working tree.
 #
-# Continue where you left off tomorrow with `git resume`.
+# A WIP commit has a single-line message, which is either `WIP` or, if a
+# message is given, the message followed by ` - WIP`. The match is
+# case-sensitive. `git resume` recognizes a WIP commit by its subject line.
 #
-# The purpose of this alias is to allow quick saving and backing up (to a
-# remote repository) of work-in-progress. WIP commits are expected to be
-# reset and their contents restored to the working tree the next time the
-# developer continues to work from the current branch. The `git restore`
-# alias provides a shortcut for doing exactly this.
+# If the last commit is already a WIP commit, then it is amended rather than a
+# new WIP commit being made, so repeated runs build up a single WIP commit. Its
+# message is kept, unless a new message is given.
+#
+# A WIP commit holds unfinished work, so the `pre-commit` and `commit-msg` hooks
+# are skipped, with `--no-verify`.
 #
 # Usage:
 #   $ git wip [<msg>] [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -25,35 +35,186 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git wip [<msg>] [--no-color]
+
+Save work-in-progress. Stage every change in the working tree, including new
+untracked files, and commit them with the message "WIP", or "<msg> - WIP" if
+a message is given. If the last commit is already a WIP commit, amend it
+instead. Continue where you left off with 'git resume'.
+
+Quote a message that contains spaces. The message must be a single line, and
+must not begin with a dash. The pre-commit and commit-msg hooks are skipped.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git wip
+  $ git wip "Login form"
+EOF
+}
+
+# Succeed if the given message contains at least one character that is not
+# whitespace. Git refuses to make a commit with an empty message.
+_has_text() {
+  case "$1" in
+    *[![:space:]]*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Succeed if the last commit is a WIP commit, ie. its subject line is `WIP` or
+# ends with ` - WIP`.
+_head_is_wip() {
+  head_subject="$(git log -1 --format=%s HEAD 2>/dev/null)" || return 1
+  case "${head_subject}" in
+    "WIP" | *" - WIP") return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# Print the name of the operation in progress, if any, that a commit would
+# conclude or corrupt. Print nothing if none is in progress.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  fi
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  message=""
+  has_message=false
+  help=false
+  usage_error=""
+  newline='
+'
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ "${has_message}" = false ]; then
+          message="$1"
+          has_message=true
+        elif [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-wip accepts no arguments other than --no-color."
+  # The message must be one non-empty line, so that `git resume` can recognize
+  # the WIP commit by its subject line.
+  if [ "${has_message}" = true ] && [ -z "${usage_error}" ]; then
+    if ! _has_text "${message}"; then
+      usage_error="WIP message cannot be empty."
+    else
+      case "${message}" in
+        *"${newline}"*) usage_error="WIP message must be a single line." ;;
+      esac
+    fi
+  fi
+
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git wip --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  git add --all
-  git commit --quiet --message "${1:-WIP}${1+ - WIP}"
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git wip' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
+
+  # A commit made now would conclude, or be caught up in, the operation in
+  # progress, and `git resume` could not cleanly undo it.
+  operation="$(_operation_in_progress)"
+  if [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish or abort the ${operation} before saving work-in-progress."
+    return 1
+  fi
+
+  # `git status` covers the whole working tree, even when run from a
+  # subdirectory, and the untracked files are listed whatever the user's
+  # `status.showUntrackedFiles` setting.
+  if [ -z "$(git status --porcelain --untracked-files=normal 2>/dev/null)" ]; then
+    print_info "There's nothing to save. The working tree is clean."
+    return 0
+  fi
+
+  if ! git add --all; then
+    print_error "Failed to stage the changes in the working tree."
+    return 1
+  fi
+
+  # Git prints a summary of the commit. Its own error messages are passed
+  # through to the user. An amended WIP commit may become empty, if its changes
+  # have since been reverted, and that is allowed, so that it can be resumed.
+  if _head_is_wip; then
+    if [ "${has_message}" = true ]; then
+      set -- --message "${message} - WIP"
+    else
+      set -- --no-edit
+    fi
+    commit_status=0
+    git commit --amend --allow-empty --no-verify "$@" || commit_status=$?
+  else
+    if [ "${has_message}" = true ]; then
+      set -- --message "${message} - WIP"
+    else
+      set -- --message "WIP"
+    fi
+    commit_status=0
+    git commit --no-verify "$@" || commit_status=$?
+  fi
+
+  if [ "${commit_status}" -ne 0 ]; then
+    print_error "Failed to commit the work-in-progress."
+    print_hint "The changes in the working tree were staged, and remain staged."
+    return 1
+  fi
+  return 0
 }
 
 main "$@"
