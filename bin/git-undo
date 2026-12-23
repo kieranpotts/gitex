@@ -2,27 +2,37 @@
 set -eu
 
 #
-# git-undo - Reset to the last commit, undoing all staged and
-# working changes. A save-point commit is made, so the work
-# will be recoverable using `git reflog`.
+# git-undo - Undo all staged and working changes, returning the working tree to
+# the last commit. The changes are saved in a save-point commit first, so they
+# can be restored.
 #
-# A native, but dangerous, "undo" operation would be:
+# A native, but dangerous, "undo" operation would be `git reset --hard`, which
+# loses the changes for good. Instead, every change in the working tree,
+# including new untracked files, is first saved in a commit, with the message
+# `--SAVEPOINT--`, on top of the last commit. The branch is moved to the
+# save-point commit, and then reset hard to the last commit again. So the
+# save-point commit is removed from the branch's history, but it is recorded in
+# the reflog, and its changes can be restored, eg. with
+# `git cherry-pick --no-commit <commit>`.
 #
-#   $ git reset --hard
+# Untracked files are deleted, because they are saved in the save-point commit.
+# Ignored files are never touched. The save-point commit is made without
+# changing the index, and without running any commit hooks, so nothing is
+# changed if it cannot be made.
 #
-# The effects of this operation could not be undone. The solution is to commit
-# all work-in-progress with the message "--SAVEPOINT--" then hard-reset the
-# branch to the prior commit. The "--SAVEPOINT--" commit is removed from the
-# branch's history but is still reachable via `git reflog`, and can therefore
-# be restored if a mistake was made with the reset.
+# The files with changes are listed, and the user is asked to confirm before
+# anything is undone. Any answer other than yes aborts the command, without
+# changing anything.
 #
-# Following the `reset` with the `clean -fd` command will also remove
-# untracked files recursively throughout the working tree. So the net effect
-# of these two commands is to completely blow away all changes made since the
-# last commit, but with the option to undo the undo!!
+# See also `git discard`, which permanently discards the working changes to
+# the given files, and `git uncommit`, which undoes the last commit.
 #
 # Usage:
 #   $ git undo [--no-color]
+#
+# Options:
+#   --no-color  Disable colored output
+#   -h, --help  Show usage instructions
 #
 # Dependencies: (none)
 #
@@ -33,43 +43,224 @@ set -eu
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
 
+_print_help() {
+  cat <<EOF
+Usage: git undo [--no-color]
+
+Undo all staged and working changes, returning the working tree to the last
+commit. New untracked files are deleted, but ignored files are kept. The files
+are listed, and you are asked to confirm, before anything is undone.
+
+The changes are saved in a save-point commit first, which is recorded in the
+reflog. To restore them, run 'git cherry-pick --no-commit <commit>' with the
+commit's hash, which is shown when the changes are undone.
+
+Options:
+  --no-color  Disable colored output.
+  --help, -h  Show usage instructions.
+
+Examples:
+  $ git undo
+  $ git cherry-pick --no-commit 1a2b3c4
+EOF
+}
+
+# Print the name of the operation in progress, if any, that a hard reset would
+# corrupt. Print nothing if none is in progress.
+_operation_in_progress() {
+  if git rev-parse -q --verify MERGE_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "merge"
+  elif git rev-parse -q --verify CHERRY_PICK_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "cherry-pick"
+  elif git rev-parse -q --verify REVERT_HEAD >/dev/null 2>&1; then
+    printf '%s\n' "revert"
+  elif [ -d "$(git rev-parse --git-path rebase-merge)" ] \
+    || [ -d "$(git rev-parse --git-path rebase-apply)" ]; then
+    printf '%s\n' "rebase"
+  fi
+  return 0
+}
+
+# List the files with staged changes, working changes, or that are untracked,
+# relative to the root of the repository. Must be run from the root, so that
+# untracked files outside the current directory are listed too.
+_changed_files() {
+  working_files="$(git diff --name-only --no-renames HEAD --)" || return 1
+  staged_files="$(git diff --cached --name-only --no-renames HEAD --)" || return 1
+  untracked_files="$(git ls-files --others --exclude-standard)" || return 1
+  printf '%s\n%s\n%s\n' "${working_files}" "${staged_files}" "${untracked_files}" \
+    | LC_ALL=C sort -u \
+    | sed '/^$/d'
+  return 0
+}
+
+# Save every change in the working tree, including untracked files, in a
+# commit on top of the given commit, and print the commit's hash. The changes
+# are staged in a temporary copy of the index, so the real index is never
+# changed. No commit hooks are run.
+_create_savepoint() {
+  parent_commit="$1"
+  temp_index="$2"
+
+  index_file="$(git rev-parse --git-path index)" || return 1
+  if [ -f "${index_file}" ]; then
+    cp -- "${index_file}" "${temp_index}" || return 1
+  fi
+
+  GIT_INDEX_FILE="${temp_index}" git add --all || return 1
+  savepoint_tree="$(GIT_INDEX_FILE="${temp_index}" git write-tree)" || return 1
+  git commit-tree --no-gpg-sign -p "${parent_commit}" -m "--SAVEPOINT--" \
+    "${savepoint_tree}" || return 1
+  return 0
+}
+
 main() {
-  unexpected=""
-  has_unexpected=false
+
+  # Parse options. Act on them only once the whole command line has been
+  # read, so their order doesn't matter. --help beats every usage error.
+  help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
       --no-color)
         disable_color
         ;;
+      -h|--help)
+        help=true
+        ;;
+      -*)
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unknown option '$1'."
+        fi
+        ;;
       *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
+        if [ -z "${usage_error}" ]; then
+          usage_error="Unexpected argument '$1'."
         fi
         ;;
     esac
     shift
   done
 
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-undo accepts no arguments other than --no-color."
+  if [ "${help}" = true ]; then
+    _print_help
+    return 0
+  fi
+
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git undo --help' for more information."
     return 1
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
+  # Must be run inside a Git repository.
+  if ! git rev-parse --git-dir >/dev/null 2>&1; then
+    print_error "Not inside a Git repository."
+    return 1
+  fi
 
-  # TODO: Prompt the user with a warning
+  # Must be run inside a working tree, not in a bare repository or inside the
+  # `.git` directory. `--is-inside-work-tree` prints `false`, and succeeds, when
+  # outside a working tree, so its output must be checked.
+  if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+    print_error "Not inside a Git working tree."
+    print_hint "Run 'git undo' from inside a working tree, not a bare repository or a .git directory."
+    return 1
+  fi
 
-  git add --all
+  # A hard reset now would corrupt the operation in progress.
+  operation="$(_operation_in_progress)"
+  if [ -n "${operation}" ]; then
+    print_error "A ${operation} is in progress."
+    print_hint "Finish the ${operation}, or abort it with 'git ${operation} --abort', then try again."
+    return 1
+  fi
 
-  # Always disable Git hooks on this type of commit, it's just a backup point for WIP.
-  git commit --quiet --no-verify --message '--SAVEPOINT--'
-  git reset HEAD~1 --hard
-  git clean -fd
+  if ! head_commit="$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null)"; then
+    print_error "No commits exist to return to."
+    print_hint "To unstage new files instead, run 'git unstage'."
+    return 1
+  fi
 
-  # TODO: Show a message regarding the --SAVEPOINT-- commit
+  # Work from the root of the working tree, so that every change is listed and
+  # undone, whichever directory the command is run from.
+  cd "$(git rev-parse --show-toplevel)"
+
+  if ! changed_files="$(_changed_files)"; then
+    print_error "Failed to list the files with changes."
+    return 1
+  fi
+
+  if [ -z "${changed_files}" ]; then
+    print_info "There's nothing to undo. The working tree is clean."
+    return 0
+  fi
+
+  count=0
+  while IFS= read -r changed_file; do
+    count=$((count + 1))
+    printf '  %s\n' "${changed_file}"
+  done <<EOF
+${changed_files}
+EOF
+
+  if [ "${count}" = 1 ]; then
+    files="1 file"
+  else
+    files="${count} files"
+  fi
+
+  print_warning "The staged and working changes to ${files} will be undone."
+  print_hint "They are saved in a save-point commit first, so that they can be restored. Ignored files are kept."
+  print_prompt "Undo the changes to ${files}? [y/N]"
+  answer=""
+  read -r answer || true
+
+  case "${answer}" in
+    y|Y|yes|Yes|YES) ;;
+    *)
+      print_info "Aborted. Nothing was changed."
+      return 1
+      ;;
+  esac
+
+  # Save the changes in a save-point commit, then move HEAD to it, so that it
+  # is recorded in the reflog. Git's own error messages are passed through to
+  # the user.
+  temp_index="$(git rev-parse --absolute-git-dir)/gitex-undo-index.$$"
+  if ! savepoint="$(_create_savepoint "${head_commit}" "${temp_index}")"; then
+    savepoint=""
+  fi
+  rm -f -- "${temp_index}"
+
+  if [ -z "${savepoint}" ] \
+    || ! git update-ref --create-reflog -m "undo: --SAVEPOINT--" HEAD "${savepoint}" "${head_commit}"; then
+    print_error "Failed to save the changes in a save-point commit."
+    print_hint "Nothing was changed."
+    return 1
+  fi
+
+  short_savepoint="$(git rev-parse --short "${savepoint}")"
+
+  # Stage every change, so that the reset below deletes the untracked files
+  # too. If that fails, move HEAD back to the last commit.
+  if ! git add --all; then
+    git update-ref -m "undo: abort" HEAD "${head_commit}" "${savepoint}" || true
+    print_error "Failed to stage the changes in the working tree."
+    print_hint "Nothing was changed."
+    return 1
+  fi
+
+  if ! git reset --quiet --hard "${head_commit}"; then
+    print_error "Failed to reset the working tree to the last commit."
+    print_hint "The changes are saved in commit ${short_savepoint}. Check 'git status' and 'git log' before you try again."
+    return 1
+  fi
+
+  print_success "Undid the changes to ${files}, saving them in commit ${short_savepoint}."
+  print_hint "To restore them, run 'git cherry-pick --no-commit ${short_savepoint}'."
+  return 0
 }
 
 main "$@"

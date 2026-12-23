@@ -78,7 +78,7 @@ each command.
 - [x] `git uncommit`
 - [x] `git discard`
 - [ ] `git unstage`
-- [ ] `git undo`
+- [x] `git undo`
 - [ ] `git rewind` (Planned)
 
 ## Merging
