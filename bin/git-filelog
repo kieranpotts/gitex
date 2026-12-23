@@ -2,7 +2,9 @@
 set -eu
 
 #
-# git-filelog - List all the commits that have changed the specified file.
+# git-filelog - Show the commit history of a file, following renames.
+#
+# Prompt for a path if none is given. Use `--` before a leading dash.
 #
 # Usage:
 #   $ git filelog [<path>] [--no-color]
@@ -12,47 +14,23 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+# shellcheck source=../lib/log.sh
+. "$(dirname "$0")/../lib/log.sh"
 
 main() {
-  unexpected=""
-  has_unexpected=false
+  log_setup filelog path "$@"
+  log_require_head
 
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      --no-color)
-        disable_color
-        ;;
-      *)
-        if [ "${has_unexpected}" = false ]; then
-          unexpected="$1"
-          has_unexpected=true
-        fi
-        ;;
-    esac
-    shift
-  done
-
-  if [ "${has_unexpected}" = true ]; then
-    print_error "Unexpected argument '${unexpected}'."
-    print_hint "git-filelog accepts no arguments other than --no-color."
-    return 1
-  fi
-
-  # TODO: DRAFT IMPLEMENTATION
-
-  file="${1}"
-
-  if [ -z "${file}" ]; then
+  if [ -z "${log_value}" ]; then
     print_prompt "File path:"
-    read -r file
+    if ! IFS= read -r log_value || [ -z "${log_value}" ]; then
+      print_error "The path cannot be empty."
+      return 1
+    fi
   fi
 
-  if [ -z "${file}" ]; then
-    print_error "File path cannot be empty."
-    exit 1
-  fi
-
-  git log --graph --pretty=format:'%C(red)%h%C(reset)  %<(60,trunc)%s  %C(green)%<(14)%ar  %C(blue)%an %C(yellow)%d%C(reset)' --abbrev-commit -- "${file}"
+  log_history --paginate --follow HEAD -- "${log_value}"
+  return 0
 }
 
 main "$@"
