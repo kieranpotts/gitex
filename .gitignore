@@ -10,6 +10,10 @@
 # software stacks here: https://github.com/github/gitignore
 #
 
-__pycache__/
-.pytest_cache/
-.ruff_cache/
+# Python tool artifacts.
+__pycache__/*
+.pytest_cache/*
+.ruff_cache/*
+
+# Temporary files.
+tmp/*

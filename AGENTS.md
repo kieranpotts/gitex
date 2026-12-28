@@ -79,6 +79,9 @@ There is nothing to build - `bin/` scripts ship as source, installed by putting
 - Do not introduce dependencies that would break POSIX compatibility.
   No bashisms.
 
+- Agents SHOULD use `tmp/` at the repository root as their scratchpad. Create
+  the directory as needed. Git ignores its contents.
+
 ## Skills
 
 The [`.agents/skills/`](./.agents/skills/) directory provides on-demand skills
