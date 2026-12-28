@@ -1,15 +1,10 @@
 # `git bump`
 
-> [!NOTE]
-> This page describes planned behavior. `git bump --help` and `-h` show
-> usage instructions. Without a help flag, the command reports an error
-> and exits with status `1`.
-
 Work out the next semantic version from the commits made since the last release, promote the changelog's "unreleased" section to that version, update the version manifests, and commit the lot as `version: <version>`.
 
 The command works like this:
 
-1. It finds the release baseline: the most recent release tag of the pipeline that is reachable from `HEAD`. Release tags take the form `v<major>.<minor>.<patch>`. Pre-release tags, eg. `v1.5.0-rc.0`, are never a baseline. Where the pipeline is named after a version series, eg. `v1` or `v2.4-LTS`, only tags in that series count, eg. `v1.*` or `v2.4.*`.
+1. It finds the release baseline: the highest release tag of the pipeline that is reachable from `HEAD`. Release tags take the form `v<major>.<minor>.<patch>`. Pre-release tags, eg. `v1.5.0-rc.0`, are never a baseline. Where the pipeline is named after a version series, eg. `v1` or `v2.4-LTS`, only tags in that series count, eg. `v1.*` or `v2.4.*`.
 
 2. It gathers the commits made since the baseline, leaving out merge commits, and commits that touch only the changelog.
 
@@ -63,7 +58,7 @@ There are some special cases.
 
 - `INCOMPAT` marks a breaking change that consumers cannot see, so it never calls for a major bump. The commit is classified by its type.
 
-- A `revert:` commit names the commit it reverts in a `Reverts: <hash>` footer. If both commits are in the range, both are left out, because the change never reaches a consumer.
+- A commit that reverts another names it in a `Reverts: <hash>` footer, or in the `This reverts commit <hash>.` line that `git revert` writes. If both commits are in the range, both are left out, because the change never reaches a consumer. If the revert is itself reverted, the first commit counts again. Any other commit with the subject that `git revert` writes, `Revert "<subject>"`, is treated as a `revert:` commit. The commits are matched by hash, so a pair is not recognized if the first commit was rebased after it was reverted.
 
 - A commit with no recognized type is counted as a minor bump, the safer error, and named in a warning, so that you can check it.
 
@@ -107,7 +102,7 @@ Lockfiles, such as `package-lock.json`, `poetry.lock`, and `Cargo.lock`, are nev
 
 A project whose version is not held in one of these fields cannot use `git bump`, eg. one with a dynamic version in `pyproject.toml`, a Cargo workspace member with `version.workspace = true`, or a manifest in a subdirectory.
 
-If the project has neither a changelog nor a manifest, there is nothing to commit. The command prints the version, and makes no commit.
+If the project has neither a changelog nor a manifest, there is nothing to commit. The command prints the version, and makes no commit. [`git release`](./git-release.md) needs a version commit, so the command also prints a hint on how to make an empty one.
 
 ## Pre-releases
 
@@ -119,7 +114,9 @@ A pre-release sets the version in the manifests, but leaves the changelog as it 
 
 If the pipeline has no release tags at all, this is its first release. All commits from the root of the history count, and the version is `1.0.0`, unless the [`GITEX_INITIAL_VERSION`](../configuration.md#gitex_initial_version) environment variable gives another, eg. `0.1.0`.
 
-If the changelog already has a released section, though no tag exists for any release, the command stops and reports the missing tag. It does not treat the whole history as unreleased.
+In a pipeline named after a version series, the version must be in that series, so the first release of the `v2` pipeline needs `GITEX_INITIAL_VERSION=2.0.0`.
+
+If the changelog already has a released section, but the latest release in it has no tag, the command stops and reports the missing tag. It does not treat the whole history as unreleased.
 
 ## Requirements
 
@@ -135,31 +132,32 @@ If the changelog already has a released section, though no tag exists for any re
 
 The pipeline is read from the branch checked out in the current worktree: `latest/dev` gives `latest`, `v1/temp/42-fix-auth` gives `v1`, and `dev` gives the unnamed pipeline.
 
-The command fetches tags from the `origin` remote, or from the remote named by [`GITEX_DEFAULT_REMOTE_NAME`](../configuration.md#gitex_default_remote_name). If the repository has no such remote, the command warns, skips the fetch, and works from local tags.
+The command fetches any missing tags that start with `v` from the `origin` remote, or from the remote named by [`GITEX_DEFAULT_REMOTE_NAME`](../configuration.md#gitex_default_remote_name). If the repository has no such remote, the command warns, skips the fetch, and works from local tags.
 
 The command stops, and changes nothing, in any of these cases:
 
-- The repository is not laid out as described above.
+- The repository is not laid out as described above, or the command is run from outside a worktree, eg. from the directory that holds `.bare`.
 - The current worktree's `HEAD` is detached, or the branch checked out is a `test`, `ready`, or `release` trunk. Those trunks only ever move by fast-forward.
 - The current worktree has uncommitted changes, or a merge, rebase, cherry-pick, revert, or squash in progress.
 - The project's tags follow some other scheme, eg. calendar versioning.
 - The bump would take the version outside the pipeline's series, eg. a major bump in the `v1` pipeline, or a minor bump in the `v2.4-LTS` pipeline. Only a human can decide whether to drop the change or release it from another pipeline.
 - A tag already exists for the new version.
+- A version commit already exists for the new version, but has not been released. A second one could never be released, because `git release` needs there to be exactly one.
 - The changelog's "unreleased" section is missing or empty. Bring the changelog up to date first.
 - The changelog is not in the Keep a Changelog format.
 - A manifest's version field matches no line, or several.
-- The changelog has a released section, but the pipeline has no release tags.
+- This is the pipeline's first release, but the changelog's latest released section has no tag.
 - `--pre` is given, and the project has no version manifest.
 
-If a commit hook rejects the version commit, the command stops, and leaves the edits to the changelog and manifests uncommitted, so that you can fix the problem and commit them yourself. To start again instead, discard them with `git restore`.
+If a commit hook rejects the version commit, the command stops, and leaves the edits to the changelog and manifests uncommitted, so that you can fix the problem and commit them yourself. To start again instead, discard them with `git restore --staged --worktree .`.
 
 ## Output
 
 The first line of stdout is the new version, bare, with no `v` prefix, eg. `1.5.0`, so that a script can read it.
 
-It is followed by the baseline tag, the bump level, the commits that decided the bump, by short hash and subject, and the version commit. Warnings, eg. about commits with no recognized type, and errors go to stderr.
+It is followed by the baseline tag, the bump level, the commits that decided the bump, by short hash and subject, and the version commit. For a first release, the bump level and the commits are left out. Warnings, eg. about commits with no recognized type, and errors go to stderr.
 
-When there is nothing to release, the first line is the current version. If the pipeline has never released, stdout is empty.
+When there is nothing to release, stdout holds only the current version. If the pipeline has never released, stdout is empty.
 
 ## Exit status
 
@@ -220,7 +218,7 @@ The changelog has not been brought up to date:
 ```
 $ git bump
 error: The "unreleased" section of CHANGELOG.md is empty.
-Add entries for the changes since v1.4.2, then run git bump again.
+Add entries for the changes since v1.4.2, then run 'git bump' again.
 ```
 
 ## See also

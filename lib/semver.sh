@@ -31,3 +31,35 @@ semver_valid() {
   fi
   return 1
 }
+
+# Print the version that follows a release version, ie. one with no
+# pre-release suffix. Every number below the one that is raised goes to zero.
+# Usage: next="$(semver_bump "<version>" "<major|minor|patch>")"
+semver_bump() {
+  semver_major="${1%%.*}"
+  semver_rest="${1#*.}"
+  semver_minor="${semver_rest%%.*}"
+  semver_patch="${semver_rest#*.}"
+
+  case "$2" in
+    major) printf '%s.0.0\n' "$((semver_major + 1))" ;;
+    minor) printf '%s.%s.0\n' "${semver_major}" "$((semver_minor + 1))" ;;
+    patch) printf '%s.%s.%s\n' "${semver_major}" "${semver_minor}" "$((semver_patch + 1))" ;;
+    *) return 1 ;;
+  esac
+  return 0
+}
+
+# Read tags from stdin, one per line, and print the version of the highest
+# release tag, without its `v`. Pre-release tags, and tags that are not
+# versions, are ignored. If a series is given, eg. `1` or `2.4`, only the
+# versions in it count. Print nothing if there is no such tag.
+# Usage: git tag --list | semver_latest "<series>"
+semver_latest() {
+  semver_number='(0|[1-9][0-9]*)'
+  LC_ALL=C grep -E "^v${semver_number}\.${semver_number}\.${semver_number}\$" \
+    | awk -v prefix="${1:+$1.}" '{ sub(/^v/, "") } index($0, prefix) == 1' \
+    | sort -t . -k 1,1n -k 2,2n -k 3,3n \
+    | tail -n 1
+  return 0
+}

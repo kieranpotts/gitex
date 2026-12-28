@@ -83,6 +83,39 @@ pipeline_fetch() {
   return 0
 }
 
+# Fetch the tags that start with `v` and do not exist locally, if there is a
+# remote. Existing tags are left alone. `git fetch --tags` would fail if any of
+# them had been moved on the remote, eg. a floating `v1` tag.
+# Usage: pipeline_fetch_tags || return 1
+pipeline_fetch_tags() {
+  if [ -z "${pipeline_remote}" ]; then
+    return 0
+  fi
+
+  if ! fetch_list="$(git ls-remote --tags --refs "${pipeline_remote}" "refs/tags/v*")"; then
+    print_error "Failed to list the tags of remote '${pipeline_remote}'."
+    print_hint "Check the remote's URL with 'git remote -v'."
+    return 1
+  fi
+
+  set --
+  while IFS= read -r fetch_line; do
+    fetch_ref="refs/tags/${fetch_line#*refs/tags/}"
+    if [ -n "${fetch_line}" ] && ! git show-ref --verify --quiet "${fetch_ref}"; then
+      set -- "$@" "${fetch_ref}:${fetch_ref}"
+    fi
+  done <<EOF
+${fetch_list}
+EOF
+
+  if [ $# -gt 0 ] && ! git fetch --quiet --no-tags "${pipeline_remote}" "$@"; then
+    print_error "Failed to fetch the tags of remote '${pipeline_remote}'."
+    print_hint "Fix the problem reported by Git, then try again."
+    return 1
+  fi
+  return 0
+}
+
 # Print the name of the pipeline that a branch belongs to, which is empty for
 # the unnamed pipeline. Return 1, silently, if it is not a pipeline branch.
 # Usage: pipeline_of "<branch>"

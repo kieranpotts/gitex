@@ -64,6 +64,9 @@ GitEx commands:
   git branches [--no-color]
     List all local branches, most recently committed first.
 
+  git bump [--pre <stage>] [--dry-run] [--no-color]
+    Commit the next semantic version, worked out from the commit history.
+
   git changes [<ref>] [--no-color]
     Summarize uncommitted changes or the changes in one commit.
 

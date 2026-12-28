@@ -117,22 +117,14 @@ each command.
 
 ## Pipeline workflow
 
-These commands are scaffolded differently from the others. Each script handles
-`--help` and otherwise refuses to run, with developer notes in place of a
-draft body. Each test file holds live tests for the scaffold, plus the planned
-test cases as skipped stubs. The usage docs describe the intended behavior
-in full.
-
 - [x] Shared `lib/pipeline.sh`, with the functions that `git temp`, `git epic`,
       and `git integrate` need, and a pytest fixture for a `.bare` project
       with an `origin` remote.
-- [ ] Extend `lib/semver.sh` with what `git bump` needs, and fetch the release
-      tags without failing on tags that have been moved on the remote.
 - [x] `git release`
 - [x] `git temp`
 - [x] `git epic`
 - [x] `git integrate`
-- [ ] `git bump`
+- [x] `git bump`
 - [x] State the minimum Git version in `docs/requirements.md`.
 
 ## Dev tooling

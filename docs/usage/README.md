@@ -158,6 +158,6 @@ Unlike the rest of GitEx, these commands assume a particular way of working: a b
 
 - [`git integrate`](./git-integrate.md) ✅: Integrate the checked-out branch into another branch of the same pipeline, using the strategy that the pair of branches calls for.
 
-- [`git bump`](./git-bump.md): Work out the next semantic version from the commits since the last release, promote the changelog, update the version manifests, and commit the lot.
+- [`git bump`](./git-bump.md) ✅: Work out the next semantic version from the commits since the last release, promote the changelog, update the version manifests, and commit the lot.
 
 - [`git release`](./git-release.md) ✅: Tag a version commit, and fast-forward the `ready` and `release` trunks to it.

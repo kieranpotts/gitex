@@ -25,8 +25,9 @@ set -eu
 #   -h, --help     Show usage instructions
 #
 # Environment:
-#   GITEX_CHANGELOG        The changelog's path, if not `CHANGELOG.md`
-#   GITEX_INITIAL_VERSION  The first release's version, if not `1.0.0`
+#   GITEX_CHANGELOG            The changelog's path, if not `CHANGELOG.md`
+#   GITEX_DEFAULT_REMOTE_NAME  The remote to fetch tags from, if not `origin`
+#   GITEX_INITIAL_VERSION      The first release's version, if not `1.0.0`
 #
 # Exit status:
 #   0  The version commit was made, or the next version was printed
@@ -38,6 +39,10 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+# shellcheck source=../lib/pipeline.sh
+. "$(dirname "$0")/../lib/pipeline.sh"
+# shellcheck source=../lib/semver.sh
+. "$(dirname "$0")/../lib/semver.sh"
 
 _print_help() {
   cat <<EOF
@@ -53,6 +58,11 @@ Options:
   --no-color     Disable colored output.
   --help, -h     Show usage instructions.
 
+Environment:
+  GITEX_CHANGELOG            The changelog's path. Defaults to 'CHANGELOG.md'.
+  GITEX_DEFAULT_REMOTE_NAME  The remote to fetch tags from. Defaults to 'origin'.
+  GITEX_INITIAL_VERSION      The first release's version. Defaults to '1.0.0'.
+
 Examples:
   $ git bump
   $ git bump --dry-run
@@ -60,144 +70,597 @@ Examples:
 EOF
 }
 
+# This program finds and sets the version in a manifest. Without `version`, it
+# prints how many lines match the version field. With `version`, it prints the
+# file with that version set. `tables` lists the TOML tables to look in, and is
+# empty for JSON. `final_newline` keeps the end of the file as it was.
+# shellcheck disable=SC2016 # The `$0` below belongs to awk, not to the shell.
+manifest_program='
+  BEGIN {
+    field = "^[ \t]*\"version\"[ \t]*:[ \t]*\"[^\"]*\""
+    if (tables != "") field = "^version[ \t]*=[ \t]*\"[^\"]*\""
+  }
+  tables != "" && /^[ \t]*\[/ {
+    table = $0
+    sub(/#.*/, "", table)
+    gsub(/[ \t\r]/, "", table)
+  }
+  (tables == "" || (table != "" && index(tables, table "|"))) && match($0, field) {
+    count++
+    head = substr($0, 1, RLENGTH)
+    tail = substr($0, RLENGTH + 1)
+    sub(/"[^"]*"$/, "\"" version "\"", head)
+    $0 = head tail
+  }
+  version != "" { printf "%s%s", (NR > 1 ? "\n" : ""), $0 }
+  END {
+    if (version == "") print count + 0
+    else if (final_newline) printf "\n"
+  }'
+
+# Record the first usage error.
+# Usage: _usage_error "<message>"
+_usage_error() {
+  if [ -z "${usage_error}" ]; then
+    usage_error="$1"
+  fi
+  return 0
+}
+
+# Set `pipeline_prefix` and `series` from the checked-out branch. The series is
+# the number in the name of a pipeline such as `v1` or `v2.4-LTS`, or empty.
+_find_pipeline() {
+  if ! head_ref="$(git symbolic-ref --quiet HEAD 2>/dev/null)"; then
+    print_error "HEAD is detached, so there is no branch to commit to."
+    print_hint "Switch to the development trunk, then try again."
+    return 1
+  fi
+  branch="${head_ref#refs/heads/}"
+
+  if ! pipeline="$(pipeline_of "${branch}")"; then
+    print_error "Branch '${branch}' does not belong to a delivery pipeline."
+    print_hint "Run 'git bump' from the worktree of the development trunk, or of a temp or epic branch."
+    return 1
+  fi
+  pipeline_prefix="${pipeline:+${pipeline}/}"
+
+  case "$(branch_kind "${branch}")" in
+    test|ready|release)
+      print_error "'${branch}' only ever moves by fast-forward, so it cannot take a version commit."
+      print_hint "Run 'git bump' on '${pipeline_prefix}dev', then promote the commit with 'git integrate'."
+      return 1
+      ;;
+  esac
+
+  series="$(printf '%s\n' "${pipeline}" \
+    | sed -n -e 's/^v\([0-9][0-9]*\)$/\1/p' -e 's/^v\([0-9][0-9]*\)-.*$/\1/p' \
+      -e 's/^v\([0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' \
+      -e 's/^v\([0-9][0-9]*\.[0-9][0-9]*\)-.*$/\1/p')"
+  return 0
+}
+
+# Set `baseline` to the version of the last release, or to nothing if there is
+# none, and `range` to the revisions since then. Refuse a project whose tags
+# follow some other scheme.
+_find_baseline() {
+  baseline="$(git for-each-ref --merged=HEAD --format='%(refname:lstrip=2)' refs/tags \
+    | semver_latest "${series}")"
+  if [ -n "${baseline}" ]; then
+    range="refs/tags/v${baseline}..HEAD"
+    return 0
+  fi
+  range=HEAD
+
+  other_tag=""
+  while IFS= read -r scheme_tag; do
+    case "${scheme_tag}" in
+      v[0-9]*|[0-9]*)
+        if [ "${scheme_tag#v}" != "${scheme_tag}" ] && semver_valid "${scheme_tag#v}"; then
+          return 0
+        fi
+        other_tag="${scheme_tag}"
+        ;;
+    esac
+  done <<EOF
+$(git tag --list)
+EOF
+  if [ -n "${other_tag}" ]; then
+    print_error "The project's tags, eg. '${other_tag}', do not take the form 'v<major>.<minor>.<patch>'."
+    print_hint "'git bump' only works with semantic versions."
+    return 1
+  fi
+  return 0
+}
+
+# List the commits since the baseline, newest first, leaving out merge commits
+# and those that touch only the changelog. `--full-history` stops Git from
+# leaving out more commits because of the path.
+# Usage: _log_range [<option>...]
+_log_range() {
+  set -- "$@" "${range}" --
+  if [ -n "${changelog}" ]; then
+    set -- "$@" . ":(exclude,literal)${changelog}"
+  fi
+  git log --no-show-signature --no-merges --full-history --topo-order "$@" || return 1
+  return 0
+}
+
+# Set `dropped` to the commits that were reverted since the baseline, and to
+# those that reverted them. Commits are read newest first, so that reverting a
+# revert brings the first commit back.
+_find_reverts() {
+  dropped=" "
+  range_hashes=" $(_log_range --format=%H | tr '\n' ' ')"
+
+  # Lines written by `git revert`, and `Reverts:` footers, both count.
+  while IFS= read -r revert_hash; do
+    case "${dropped}" in
+      *" ${revert_hash:-none} "*) continue ;;
+    esac
+    if [ -z "${revert_hash}" ]; then
+      continue
+    fi
+
+    reverted_names="$(git log -1 --no-show-signature --format=%B "${revert_hash}" \
+      | sed -n -e 's/^Reverts: *\([0-9a-f][0-9a-f]*\).*/\1/p' \
+        -e 's/^This reverts commit \([0-9a-f][0-9a-f]*\).*/\1/p')"
+    while IFS= read -r reverted_name; do
+      reverted_hash="$(git rev-parse -q --verify "${reverted_name}^{commit}" 2>/dev/null || true)"
+      case "${range_hashes}" in
+        *" ${reverted_hash:-none} "*)
+          dropped="${dropped}${revert_hash} ${reverted_hash} "
+          ;;
+      esac
+    done <<EOF_NAMES
+${reverted_names}
+EOF_NAMES
+  done <<EOF
+$(_log_range --format=%H --basic-regexp --grep='^Reverts: ' --grep='^This reverts commit ')
+EOF
+  return 0
+}
+
+# Set `level` to the highest bump that any commit since the baseline calls
+# for, and `deciders` to the commits that call for it. The level is empty if
+# there is none. Nothing is counted against a first release, so there are no
+# warnings for one.
+_classify_commits() {
+  highest=0
+  deciders=""
+  has_untyped=false
+
+  while read -r commit_hash commit_short commit_subject; do
+    case "${dropped}" in
+      *" ${commit_hash:-none} "*) continue ;;
+    esac
+
+    case "${commit_subject}" in
+      *" - BREAKING")
+        rank=3
+        if [ "${baseline%%.*}" = 0 ]; then
+          rank=2
+          print_warning "Commit ${commit_short} is breaking, but only calls for a minor bump before 1.0.0: '${commit_subject}'."
+        fi
+        ;;
+      "behavior: "*|"fix: "*|"quality: "*)
+        rank=2
+        ;;
+      "maintenance: "*|"refactor: "*|"style: "*|"chore: "*)
+        rank=1
+        ;;
+      "create: "*|"update: "*|"delete: "*)
+        rank=1
+        ;;
+      "step: "*|"version: "*|"revert: "*|"Revert \""*|"")
+        rank=0
+        ;;
+      *)
+        rank=2
+        if [ -n "${baseline}" ]; then
+          has_untyped=true
+          print_warning "Commit ${commit_short} has no recognized type, so it counts as a minor bump: '${commit_subject}'."
+        fi
+        ;;
+    esac
+
+    if [ "${rank}" -gt "${highest}" ]; then
+      highest="${rank}"
+      deciders=""
+    fi
+    if [ "${rank}" -gt 0 ] && [ "${rank}" -eq "${highest}" ]; then
+      deciders="${deciders}  ${commit_short} ${commit_subject}
+"
+    fi
+  done <<EOF
+$(_log_range --format='%H %h %s')
+EOF
+
+  if [ "${has_untyped}" = true ]; then
+    print_hint "Check that a minor bump is right for each commit with no recognized type."
+  fi
+
+  case "${highest}" in
+    3) level="major" ;;
+    2) level="minor" ;;
+    1) level="patch" ;;
+    *) level="" ;;
+  esac
+  return 0
+}
+
+# Set `version` to the next version, including any pre-release suffix. Refuse
+# one that is outside the series, or that has already been used.
+_find_version() {
+  if [ -n "${baseline}" ]; then
+    version="$(semver_bump "${baseline}" "${level}")"
+  else
+    version="${GITEX_INITIAL_VERSION:-1.0.0}"
+    if ! semver_valid "${version}" || [ "${version#*-}" != "${version}" ]; then
+      print_error "GITEX_INITIAL_VERSION is '${version}', which is not a release version."
+      print_hint "Set it to a version such as '0.1.0'."
+      return 1
+    fi
+  fi
+
+  if [ -n "${series}" ] && [ "${version#"${series}".}" = "${version}" ]; then
+    if [ -z "${baseline}" ]; then
+      print_error "The first version, ${version}, is outside the series of the '${pipeline}' pipeline."
+      print_hint "Set the first version with the GITEX_INITIAL_VERSION environment variable."
+      return 1
+    fi
+    print_error "A ${level} bump, to ${version}, is outside the series of the '${pipeline}' pipeline."
+    printf '%s' "${deciders}" >&2
+    print_hint "Drop these changes, or release them from another pipeline."
+    return 1
+  fi
+
+  if git show-ref --verify --quiet "refs/tags/v${version}"; then
+    print_error "The tag 'v${version}' already exists."
+    print_hint "It is not an ancestor of '${branch}'. Check that this is the right branch."
+    return 1
+  fi
+
+  if [ -n "${stage}" ]; then
+    last_counter="$(git tag --list "v${version}-${stage}.*" | sed 's/.*\.//' \
+      | grep -E '^(0|[1-9][0-9]*)$' | sort -n | tail -n 1)"
+    version="${version}-${stage}.$((${last_counter:--1} + 1))"
+  fi
+
+  # A second version commit for the same version could never be released.
+  version_commit="$(git log --no-show-signature --format='%h %s' --fixed-strings \
+    --grep="version: ${version}" "${range}" -- \
+    | awk -v subject="version: ${version}" \
+      'substr($0, index($0, " ") + 1) == subject { print $1; exit }')"
+  if [ -n "${version_commit}" ]; then
+    print_error "The version commit for ${version} already exists: ${version_commit}."
+    print_hint "Release it with 'git release ${version}' before you bump the version again."
+    return 1
+  fi
+  return 0
+}
+
+# Check that the changelog, if there is one, can be promoted.
+_check_changelog() {
+  if [ -z "${changelog}" ]; then
+    return 0
+  fi
+
+  # Print the number of "unreleased" headings, then `true` if the section has
+  # any content, then the version of the last release.
+  changelog_state="$(LC_ALL=C awk '
+    /^## \[Unreleased\][ \t\r]*$/ { headings++; inside = 1; next }
+    /^## / { inside = 0 }
+    /^## \[[0-9]/ && last == "" { last = $0; sub(/^## \[/, "", last); sub(/\].*/, "", last) }
+    inside && /[^ \t\r]/ { content = "true" }
+    END { print headings + 0, (content ? content : "false"), last }' <"${changelog}")"
+  changelog_headings="${changelog_state%% *}"
+  changelog_state="${changelog_state#* }"
+  changelog_content="${changelog_state%% *}"
+  changelog_last="${changelog_state#* }"
+
+  if [ "${changelog_headings}" -ne 1 ]; then
+    print_error "${changelog} must have exactly one '## [Unreleased]' heading, but has ${changelog_headings}."
+    print_hint "The changelog must be in the Keep a Changelog format."
+    return 1
+  fi
+  if [ -z "${baseline}" ] && [ -n "${changelog_last}" ] \
+    && ! git show-ref --verify --quiet "refs/tags/v${changelog_last}"; then
+    print_error "${changelog} says that ${changelog_last} was released, but there is no tag 'v${changelog_last}'."
+    print_hint "Add the missing tag, then try again."
+    return 1
+  fi
+  if [ "${changelog_content}" = false ]; then
+    print_error "The \"unreleased\" section of ${changelog} is empty."
+    print_hint "Add entries for the changes since ${baseline:+v}${baseline:-the project began}, then run 'git bump' again."
+    return 1
+  fi
+  return 0
+}
+
+# Print the tables of a manifest that can hold the version, each followed by
+# `|`. Print nothing for a JSON manifest.
+# Usage: tables="$(_tables_of "<manifest>")"
+_tables_of() {
+  case "$1" in
+    pyproject.toml) printf '%s\n' "[project]|[tool.poetry]|" ;;
+    Cargo.toml) printf '%s\n' "[package]|" ;;
+  esac
+  return 0
+}
+
+# Set `manifests` to the version manifests that exist, one per line. Refuse any
+# whose version field is missing or ambiguous.
+_check_manifests() {
+  manifests=""
+  for manifest in package.json pyproject.toml Cargo.toml; do
+    if [ ! -f "${manifest}" ]; then
+      continue
+    fi
+    manifest_count="$(LC_ALL=C awk -v version="" -v tables="$(_tables_of "${manifest}")" \
+      "${manifest_program}" "${manifest}")"
+    if [ "${manifest_count}" != 1 ]; then
+      print_error "${manifest} must have exactly one version field, but has ${manifest_count:-none}."
+      print_hint "See 'Version manifests' in the usage doc for the fields that are supported."
+      return 1
+    fi
+    manifests="${manifests}${manifest}
+"
+  done
+  return 0
+}
+
+# Print `1` if a file ends with a newline, or `0` if it does not.
+_has_final_newline() {
+  if [ -z "$(tail -c 1 "$1")" ]; then
+    printf '1\n'
+  else
+    printf '0\n'
+  fi
+  return 0
+}
+
+# Replace the content of a file with that of the temporary file. Copying the
+# content, rather than moving the file, keeps the file's mode.
+_replace() {
+  if ! cat "${temporary}" >"$1"; then
+    print_error "Failed to write to $1."
+    print_hint "Undo any changes with 'git restore .', fix the problem, then try again."
+    return 1
+  fi
+  return 0
+}
+
+# Set the new version in the manifests and, for a release, promote the
+# changelog.
+_edit_files() {
+  if ! temporary="$(mktemp)"; then
+    print_error "Failed to create a temporary file."
+    print_hint "Check that the temporary directory is writable."
+    return 1
+  fi
+  trap 'rm -f "${temporary}"' EXIT
+
+  while IFS= read -r manifest; do
+    if [ -z "${manifest}" ]; then
+      continue
+    fi
+    LC_ALL=C awk -v version="${version}" -v tables="$(_tables_of "${manifest}")" \
+      -v final_newline="$(_has_final_newline "${manifest}")" \
+      "${manifest_program}" "${manifest}" >"${temporary}" || return 1
+    _replace "${manifest}" || return 1
+  done <<EOF
+${manifests}
+EOF
+
+  if [ -n "${promoted}" ]; then
+    promoted_newline="$(_has_final_newline "${promoted}")"
+    LC_ALL=C awk -v heading="## [${version}] - $(date +%Y-%m-%d)" \
+      -v final_newline="${promoted_newline}" '
+      /^## \[Unreleased\][ \t\r]*$/ {
+        end = ($0 ~ /\r$/ ? "\r" : "")
+        $0 = "## [Unreleased]" end "\n" end "\n" heading end
+      }
+      { printf "%s%s", (NR > 1 ? "\n" : ""), $0 }
+      END { if (final_newline) printf "\n" }' <"${promoted}" >"${temporary}" || return 1
+    _replace "${promoted}" || return 1
+  fi
+  return 0
+}
+
+# Print the given names as a list, eg. `a`, `a and b`, or `a, b, and c`.
+_join() {
+  case $# in
+    1) printf '%s\n' "$1" ;;
+    2) printf '%s and %s\n' "$1" "$2" ;;
+    *)
+      join_list=""
+      while [ $# -gt 1 ]; do
+        join_list="${join_list}$1, "
+        shift
+      done
+      printf '%sand %s\n' "${join_list}" "$1"
+      ;;
+  esac
+  return 0
+}
+
+# Print the new version, and how it was worked out. The first line is fixed,
+# so that a script can read it.
+_print_report() {
+  printf '%s\n' "${version}"
+  if [ -z "${baseline}" ]; then
+    printf 'Baseline: none, as this is the first release\n'
+    return 0
+  fi
+  printf 'Baseline: v%s\nBump: %s\nDecided by:\n%s' "${baseline}" "${level}" "${deciders}"
+  return 0
+}
+
+# Hint at how to make a version commit by hand, for a version that no file
+# needs to record.
+_print_empty_commit_hint() {
+  print_hint "No file had to change, so no commit was made. 'git release' needs one: git commit --allow-empty -m 'version: ${version}'"
+  return 0
+}
+
 main() {
 
   # Parse options. Act on them only once the whole command line has been
-  # read, so their order doesn't matter. --help beats every other option.
+  # read, so their order doesn't matter. --help beats every usage error.
+  stage=""
+  has_stage=false
+  dry_run=false
   help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
+      --pre)
+        if [ "${has_stage}" = true ]; then
+          _usage_error "--pre can only be given once."
+        fi
+        has_stage=true
+        if [ -z "${2:-}" ] || [ "${2#--}" != "$2" ]; then
+          _usage_error "--pre requires a value."
+        else
+          stage="$2"
+          shift
+        fi
+        ;;
+      --dry-run)
+        dry_run=true
+        ;;
       --no-color)
         disable_color
         ;;
       -h|--help)
         help=true
         ;;
+      -*)
+        _usage_error "Unknown option '$1'."
+        ;;
+      *)
+        _usage_error "Unexpected argument '$1'."
+        ;;
     esac
     shift
   done
+
+  # The letters are spelled out, because in some locales the range `a-z`
+  # also matches uppercase letters.
+  case "${stage}" in
+    *[!abcdefghijklmnopqrstuvwxyz]*)
+      _usage_error "The stage '${stage}' can hold only lowercase letters."
+      ;;
+  esac
 
   if [ "${help}" = true ]; then
     _print_help
     return 0
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-  #
-  # The spec is docs/usage/git-bump.md. The skipped tests in
-  # test/test_git_bump.py list the cases to cover.
-  #
-  # Notes for the implementation:
-  #
-  # - Shared code. Take the layout check, pipeline mapping, remote handling,
-  #   and clean-worktree check from lib/pipeline.sh. bin/git-temp describes
-  #   each of them. Put `semver_parse` and `semver_bump` there too, because
-  #   git-release validates versions the same way.
-  #
-  # - Option parsing. Copy bin/git-author. Reject an empty `--pre` value or
-  #   one matching the shell pattern `*[!a-z]*`. Giving `--pre` twice is a
-  #   usage error.
-  #
-  # - Preconditions. Refuse on a detached `HEAD`, or where the current branch
-  #   is a test, ready, or release trunk, or is not a pipeline branch at all.
-  #   Besides the usual clean check, refuse while an operation is in
-  #   progress: `rev-parse -q --verify` CHERRY_PICK_HEAD or REVERT_HEAD
-  #   succeeds, or a `rebase-merge` or `rebase-apply` directory exists at
-  #   `rev-parse --git-path`. Then fetch tags from the remote.
-  #
-  # - Series. Where the pipeline's name matches `v<digits>[.<digits>]`,
-  #   optionally followed by `-<suffix>`, the series is that number: `v1`
-  #   gives `1`, and `v2.4-LTS` gives `2.4`. The tag pattern is then
-  #   "v${series}.*". Otherwise it is `v[0-9]*`.
-  #
-  # - Baseline. Run
-  #   `git describe --tags --abbrev=0 --match "${pattern}" --exclude '*-*' HEAD`.
-  #   If it fails, there is no baseline, and this is a first release. Check
-  #   the baseline is strictly `v<n>.<n>.<n>`. If `git tag -l 'v*'` lists tags
-  #   but none of them is a semantic version, refuse: the project uses some
-  #   other scheme, eg. calendar versioning.
-  #
-  # - Commits. List them with
-  #   `git log --no-merges --format=%H "${baseline}..HEAD" -- . ":(exclude)${changelog}"`,
-  #   dropping `${baseline}..` for a first release, and the pathspec where
-  #   there is no changelog. Read each subject with `git log -1 --format=%s`.
-  #   Read a revert's footer from `git log -1 --format=%b`, matching
-  #   `^Reverts: `. Expand the footer's hash with `git rev-parse`, and drop
-  #   both commits of a pair where both are in the range. Commits made by
-  #   plain `git revert` say "This reverts commit <hash>." instead. Decide
-  #   whether to recognize that form too.
-  #
-  # - Classification. Use `case` on "${subject%%:*}", and on the subject's
-  #   suffix for `*" - BREAKING"`. Rank the bumps none=0, patch=1, minor=2,
-  #   major=3, and keep the highest, plus the commits that reached it, for
-  #   the report. Warn on stderr about each untyped commit, which counts as
-  #   minor. While the baseline's major version is 0, demote major to minor,
-  #   with a warning.
-  #
-  # - Nothing to do. Where the highest bump is none, print the baseline
-  #   version without its `v`, or nothing for a first release, and return 2.
-  #
-  # - Arithmetic. Split the version with parameter expansion, eg.
-  #   major="${v%%.*}", then rest="${v#*.}", minor="${rest%%.*}", and
-  #   patch="${rest#*.}". Compute with `$(( ))`. Refuse leading zeros, which
-  #   semantic versioning forbids.
-  #
-  # - Series check. In a `v1` series, refuse a major bump. In a `v2.4`
-  #   series, refuse a major or minor bump.
-  #
-  # - Pre-release counter. List `git tag -l "v${version}-${stage}.*"`, strip
-  #   everything up to the last `.`, and take the highest number with
-  #   `sort -n | tail -n 1`. The counter is one more than that, or 0 where
-  #   there is none.
-  #
-  # - First release. The version is "${GITEX_INITIAL_VERSION:-1.0.0}", which
-  #   must itself be a semantic version. Refuse if the changelog has a
-  #   released heading, ie. a line matching `^## \[[0-9]`.
-  #
-  # - Changelog. The path is "${GITEX_CHANGELOG:-CHANGELOG.md}", relative to
-  #   `git rev-parse --show-toplevel`. Skip it if the file does not exist.
-  #   Find the "unreleased" section with awk, from `## [Unreleased]` to the
-  #   next line starting `## `. Refuse if the heading is missing, or if the
-  #   section holds only blank lines. To promote, write the awk output to a
-  #   `mktemp` file, then copy it back with `cat "${tmp}" > "${changelog}"`,
-  #   which keeps the file's mode. `sed -i` is not portable. Get the date
-  #   with `date +%Y-%m-%d`. If the file has CRLF line endings, keep them on
-  #   the new lines too, eg. by matching an optional trailing `\r` and reusing
-  #   it.
-  #
-  # - Manifests. Check every manifest before writing any of them. For each
-  #   one, count the matching lines with awk, and refuse unless the count is
-  #   exactly 1. Then replace only the quoted value on that line.
-  #     package.json:   ^[[:space:]]*"version"[[:space:]]*:[[:space:]]*"[^"]*"
-  #     pyproject.toml: ^version[[:space:]]*=[[:space:]]*"[^"]*", only while
-  #                     the last table header was [project] or [tool.poetry]
-  #     Cargo.toml:     the same pattern, only while the last table header
-  #                     was [package]
-  #   Track the table with a rule such as `/^[[:space:]]*\[/ { table = $0 }`,
-  #   trimming whitespace. Pass the version to awk with `-v`. It holds only
-  #   digits, dots, letters, and hyphens, so it is safe in `sub()`.
-  #
-  # - Pre-releases. Leave the changelog alone, but still require a non-empty
-  #   "unreleased" section. Refuse if no manifest exists, because there would
-  #   be nothing to commit.
-  #
-  # - Dry run. Run every check, print the report, and stop before the first
-  #   write.
-  #
-  # - Commit. Collect the edited files in the positional parameters with
-  #   `set --`, then run `git commit --quiet -m "version: ${version}" -- "$@"`,
-  #   with hooks enabled. If it fails, leave the edits in place, and hint at
-  #   `git restore`. Where there was nothing to edit, make no commit.
-  #
-  # - Output. Print the data lines with plain printf. Line 1 is the bare
-  #   version, then `Baseline: <tag>`, `Bump: <level>`, `Decided by:` with
-  #   one indented `<short-hash> <subject>` line per deciding commit, and
-  #   finally `Committed <short-hash> (version: <version>), changing <files>.`
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git bump --help' for more information."
+    return 1
+  fi
 
-  print_error "git-bump is not implemented yet."
-  print_hint "See docs/usage/git-bump.md for the planned behavior."
-  return 1
+  # Work from the root of the repository, where the manifests are.
+  pipeline_open || return 1
+  root="$(git rev-parse --show-toplevel)"
+  cd "${root}" || return 1
+
+  _find_pipeline || return 1
+  if ! git rev-parse -q --verify HEAD >/dev/null 2>&1; then
+    print_error "Branch '${branch}' has no commits yet."
+    print_hint "Commit something first."
+    return 1
+  fi
+  require_clean "${root}" || return 1
+  pipeline_fetch_tags || return 1
+
+  changelog="${GITEX_CHANGELOG:-CHANGELOG.md}"
+  if [ ! -f "${changelog}" ]; then
+    changelog=""
+  fi
+
+  _find_baseline || return 1
+  if ! _log_range --format=%H >/dev/null; then
+    print_error "Failed to read the history of '${branch}'."
+    print_hint "Fix the problem reported by Git, then try again."
+    return 1
+  fi
+  _find_reverts || return 1
+  _classify_commits || return 1
+
+  if [ -z "${level}" ]; then
+    if [ -n "${baseline}" ]; then
+      printf '%s\n' "${baseline}"
+      print_hint "Nothing to release since v${baseline}."
+    else
+      print_hint "Nothing to release."
+    fi
+    return 2
+  fi
+
+  # Make every check before writing to any file.
+  _find_version || return 1
+  _check_changelog || return 1
+  _check_manifests || return 1
+
+  # A pre-release leaves its entries in the "unreleased" section, for the
+  # final release to promote.
+  promoted="${changelog}"
+  if [ -n "${stage}" ]; then
+    promoted=""
+    if [ -z "${manifests}" ]; then
+      print_error "There is no version manifest to record the pre-release ${version}."
+      print_hint "A pre-release needs a package.json, pyproject.toml, or Cargo.toml file."
+      return 1
+    fi
+  fi
+
+  if [ "${dry_run}" = true ]; then
+    _print_report
+    return 0
+  fi
+
+  if [ -z "${promoted}${manifests}" ]; then
+    _print_report
+    _print_empty_commit_hint
+    return 0
+  fi
+
+  _edit_files || return 1
+
+  # Collect the edited files in the positional parameters.
+  set --
+  while IFS= read -r edited_file; do
+    if [ -n "${edited_file}" ]; then
+      set -- "$@" "${edited_file}"
+    fi
+  done <<EOF
+${promoted}
+${manifests}
+EOF
+
+  # The manifests may have held this version already.
+  if git diff --quiet HEAD -- "$@"; then
+    _print_report
+    _print_empty_commit_hint
+    return 0
+  fi
+
+  if ! git commit --quiet --message="version: ${version}" -- "$@" >&2; then
+    print_error "Failed to commit version ${version}."
+    print_hint "The edits were kept. Fix the problem and commit them as 'version: ${version}', or discard them with 'git restore --staged --worktree .'."
+    return 1
+  fi
+
+  _print_report
+  printf 'Committed %s (version: %s), changing %s.\n' \
+    "$(git rev-parse --short HEAD)" "${version}" "$(_join "$@")"
+  return 0
 }
 
 main "$@"
