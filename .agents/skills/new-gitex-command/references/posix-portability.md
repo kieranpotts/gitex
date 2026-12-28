@@ -1,7 +1,8 @@
 # POSIX shell portability
 
 Read this before writing or reviewing any shell code in `bin/` or `lib/`. This
-extends the [shell scripts](./references/shell-scripts.md) reference guide.
+extends the [shell scripts](./shell-scripts.md) reference
+guide.
 
 GitEx scripts MUST run and function consistently under Bash, Zsh, and Dash, and
 also under Git Bash for Windows and WSL2. This means the GitEx scripts are
@@ -10,15 +11,15 @@ limited to the POSIX shell language and POSIX-compatible utilities.
 Unfortunately, we cannot rely only on the linter and tests to validate the
 GitEx scripts for POSIX compliance — for the following reasons.
 
-* Bash invoked as `sh` runs in POSIX mode, but POSIX mode does not disable
+- Bash invoked as `sh` runs in POSIX mode, but POSIX mode does not disable
   Bash's extensions. `local`, `[[ ]]`, and arrays all still work!
 
-* The pytest suite runs every script with `bash <script>`, so it does not catch
+- The pytest suite runs every script with `bash <script>`, so it does not catch
   bashisms.
 
-* ShellCheck catches most bashisms, but not all.
+- ShellCheck catches most bashisms, but not all.
 
-* Dash implements very few shell extensions, which makes a run under Dash the
+- Dash implements very few shell extensions, which makes a run under Dash the
   closest thing to a POSIX compliance test. But even Dash accepts `local`.
 
 So, you MUST NOT rely on the linter and tests to validate POSIX compliance. You
@@ -40,8 +41,8 @@ described below.
 
 ## Bashisms and their POSIX replacements
 
-GitEx scripts MUST have the following bashisms replaced my the mapped POSIX
-replacements.
+GitEx scripts MUST have the following bashisms replaced by the mapped POSIX
+equivalents.
 
 | Bashism                                                    | POSIX replacement                                                     |
 | ---------------------------------------------------------- | --------------------------------------------------------------------- |
@@ -72,7 +73,7 @@ replacements.
   use `[ -n "${NAME+x}" ]`.
 
 - Without `local`, every variable is global. Therefore, each GitEx function's
-  working variables MUST have names that cannot clash with those of any another
+  working variables MUST have names that cannot clash with those of any other
   function.
 
 ## Functions and exit status
@@ -86,8 +87,9 @@ replacements.
 - GitEx scripts MUST NOT use GNU-only flags, which fail on macOS and the BSDs,
   eg. `sed -i`, `grep -P`, `readlink -f`, `date -d`, `xargs -r`
 
-- For the same reason, GitEx scripts MUST NOT use long options such as `--color` on
-  non-Git utilities.
+- For the same reason, GitEx scripts MUST NOT use long options such as `--color`
+  on non-Git utilities.
 
-- GitEx scripts MUST use `printf` for any output containing escapes, or a variable
-  that might begin with `-`. Plain `echo` with a fixed string MAY be used.
+- GitEx scripts MUST use `printf` for any output containing escapes, or a
+  variable that might begin with `-`. Plain `echo` with a fixed string MAY be
+  used.

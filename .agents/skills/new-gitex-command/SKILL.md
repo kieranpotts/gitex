@@ -1,10 +1,13 @@
 ---
 name: new-gitex-command
 description: >-
-  Create a new GitEx command from scratch. Scaffolding may or may not already
-  exist. Write new tests and usage docs.
+  Create a new GitEx command, including its tests and usage docs. Use this
+  skill when the user says something like "implement `git <name>`", "add a
+  GitEx command", or "finish the draft of `git <name>`". Do not use it to
+  change a command that is already implemented.
 compatibility: >-
-  requires Read, Write, Edit, Glob, Grep, Bash (./run/check, chmod, dash)
+  requires Read, Write, Edit, Glob, Grep,
+  Bash (./run/fix, ./run/check, mise, git, chmod, mktemp, dash)
 license: MIT
 ---
 
@@ -17,17 +20,16 @@ standards.
 
 ## Parameters
 
-Determine the following information from the session context and local
-environment, if possible. If you're uncertain about the required parameters,
-prompt the user for clarification.
+Infer the inputs from the conversation, working directory, and environment.
+Ask the user if a required input is missing or ambiguous.
 
-- **Command name — REQUIRED.** The `<name>` in `git <name>`, eg. `sync` or
+- **Command name (REQUIRED)** — The `<name>` in `git <name>`, eg. `sync` or
   `push-all`.
 
-- **Command parameters — OPTIONAL.** Options and flags that may be passed to the
-  new command. The parameters may be unique to the custom command, and/or they
-  may be forwarded to the underlying Git-native commands used in the Git alias
-  script. If not specified, assume the GitEx command takes no parameters.
+- **Command parameters (OPTIONAL)** — Options and flags that may be passed to
+  the new command. The parameters may be unique to the custom command, and/or
+  they may be forwarded to the underlying Git-native commands used in the Git
+  alias script. If not specified, assume the GitEx command takes no parameters.
 
 ## Success criteria
 
@@ -52,7 +54,7 @@ prompt the user for clarification.
 
 - The new command MUST be listed in `docs/usage/README.md`, with a ✅ beside it.
 
-- There MUST NOT be any `TODO` command markers left in any of the new artifacts.
+- There MUST NOT be any `TODO` comments left in any of the new artifacts.
 
 - There MUST NOT be any commented-out code in any of the new artifacts.
 
@@ -69,20 +71,30 @@ prompt the user for clarification.
 
 2.  Write or finish `bin/git-<name>`. Make it executable with `chmod +x`.
     Implement the interface described in the prompt or in the existing usage
-    doc. Copy the structure of the existing script whose interface is closest
+    doc. Follow the
+    [shell scripts](./references/shell-scripts.md) and
+    [POSIX portability](./references/posix-portability.md)
+    guides. Copy the structure of the existing script whose interface is closest
     to the one you need. Examples:
 
-    - `bin/git-whoami`, for a command that takes no arguments except `--no-color`.
+    - `bin/git-whoami`, for a command that takes no arguments except
+      `--no-color`.
     - `bin/git-amend`, for the simplest form of the parse-then-act pattern.
     - `bin/gitex`, for a small fixed set of flags with `--help` and `--version`.
-    - `bin/git-orphan`, for an optional positional argument plus flags and `--help`.
+    - `bin/git-orphan`, for an optional positional argument plus flags and
+      `--help`.
     - `bin/git-author`, for options that take values, and repeated options.
 
-3.  Write `test/test_git_<name>.py`. Use `test/test_git_whoami.py` as the model
-    implementation.
+3.  Write `test/test_git_<name>.py`, following the
+    [Python tests](./references/python-tests.md) guide. Use
+    `test/test_git_whoami.py` as the model implementation.
 
 4.  Write or update `docs/usage/git-<name>.md`, bringing it into line with the
-    actual implementation.
+    actual implementation. Start a new file from the
+    [usage doc template](./assets/documentation/usage-doc-template.md), and
+    follow the
+    [user documentation](./references/user-documentation.md)
+    guide.
 
 5.  Add the command to the following indexes.
 
@@ -95,8 +107,9 @@ prompt the user for clarification.
     - `README.md`. Check the command is listed, and is placed in alphabetical
       order.
 
-6.  Run `./run/fix`, then `./run/check`. Fix any failure and run them again,
-    until `./run/check` passes.
+6.  Run `./run/fix`, then `./run/check`, as described in
+    [running checks](./references/running-checks.md). Fix any
+    failure and run them again, until `./run/check` passes.
 
 7.  Run the new GitEx command under Dash, in a throwaway repository, for the
     main happy paths and one error path. For each run, compare the exit status
@@ -110,11 +123,9 @@ prompt the user for clarification.
     bash "${gitex_dir}/bin/git-<name>" [args]
     ```
 
-> [!NOTE]
-> The purpose of running the command under Dash is to catch any bashisms that
-> ShellCheck may have missed. The test suite runs the scripts under Bash, so
-> it will not catch bashisms. Dash adds few POSIX extensions, so running the
-> GitEx scripts under this shell is close to a compliance test.
+    This catches any bashisms that ShellCheck missed. The test suite can't,
+    because it runs every script under Bash. Dash adds few extensions to POSIX,
+    so it is close to a compliance test.
 
 ## Rules
 
@@ -132,14 +143,14 @@ prompt the user for clarification.
 
 - If there are inconsistencies between how the new command's interface is
   described by the user (in their prompt) and how it is defined in the draft
-  usage doc or in the placeholder implementation, stop and prompt the user
+  usage doc or in the placeholder implementation, then stop and prompt the user
   to clarify the intended behavior.
 
 ## Examples
 
 - A complete change set for the GitEx command `git foo`:
 
-  ```text
+  ```plaintext
   bin/git-foo              The Git alias itself.
   bin/gitex                One entry added to _print_commands().
   docs/usage/README.md     ✅ added alongside the `git foo` entry.
@@ -149,25 +160,26 @@ prompt the user for clarification.
 
 ## Assets
 
-- [Usage doc template](./assets/documentation/usage-doc-template.md) \
-  The skeleton for a new `docs/usage/git-<name>.md` file.
+- [Usage doc template](./assets/documentation/usage-doc-template.md) — Copy
+  this skeleton when creating a new `docs/usage/git-<name>.md` file.
 
 ## References
 
-- [Shell scripts](./references/shell-scripts.md) \
-  Template, messaging, option-parsing, and safety conventions for the scripts
-  in `bin/` and `lib/`.
+- [Shell scripts](./references/shell-scripts.md) — Read before
+  writing any script in `bin/` or `lib/`. Covers the script template, messages,
+  option parsing, and safety.
 
-- [POSIX portability](./references/posix-portability.md) \
-  Shell language and utility rules that keep the GitEx scripts portable between
-  different Unix shells.
+- [POSIX portability](./references/posix-portability.md) —
+  Read before writing or reviewing shell code. Covers the language and utility
+  rules that keep the scripts portable between Unix shells.
 
-- [Python tests](./references/python-tests.md) \
-  Naming, fixtures, test shape, coverage rules, and gotchas for the pytest
-  suite in `test/`.
+- [Python tests](./references/python-tests.md) — Read before
+  writing any file in `test/`. Covers naming, fixtures, test shape, coverage,
+  and gotchas.
 
-- [Running checks](./references/running-checks.md) \
-  How to run `./run/fix` and `./run/check`, and diagnose their failures.
+- [Running checks](./references/running-checks.md) — Read
+  before running `./run/fix` or `./run/check`, and when diagnosing a failure
+  from either.
 
-- [User documentation](./references/user-documentation.md) \
-  Style guide for all user-facing Markdown documentation.
+- [User documentation](./references/user-documentation.md) —
+  Read before writing a usage doc or editing the readmes.

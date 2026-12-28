@@ -76,7 +76,7 @@ So each script MUST work on its own. All shared code MUST go in `lib/`.
 
   Prompts MUST end with a colon instead, eg. `Author's name:`.
 
-  ```text
+  ```plaintext
   error: --name requires a value.
   Try 'git author --help' for more information.
   ```
@@ -214,7 +214,7 @@ with an error if they do not hold.
 ## Edge cases
 
 - If the script is an un-reviewed draft, marked
-  `# TODO: DRAFT IMPLEMENTATION`, then you MUST treat its code as a rought
+  `# TODO: DRAFT IMPLEMENTATION`, then you MUST treat its code as a rough
   sketch. Drafts often contain bashisms and some do not even run. You MUST check
   every line against the POSIX reference rather than assuming it is sound.
 

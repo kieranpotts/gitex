@@ -4,15 +4,24 @@ Implement a new GitEx command from scratch, including tests and documentation.
 
 ## Interactivity
 
-This skill is NOT intended to be used in away-from-keyboard agentic workflows.
-The agent is instructed to prompt for anything it is unsure about, such as the
-intended command name and its interface. The agent is explicitly instructed to
-abort, rather than guess, if it considers any of the requirements to be vague
-or incomplete.
+This skill is interactive, and isn't suited to unattended use. The agent asks
+about anything it's unsure of, such as the command's name or interface. It also
+asks if your description conflicts with the draft usage doc or the placeholder
+script.
 
 ## How to invoke
 
 > Implement `git <command-name>`.
+
+## Outcomes
+
+You get a working `bin/git-<name>` script, passing tests, and a usage doc. The
+command is also listed in `bin/gitex`, `docs/usage/README.md`, and the main
+`README.md`.
+
+The agent runs `./run/check` until it passes, and compares the command's
+behavior under Dash and Bash. It leaves the changes uncommitted for you to
+review.
 
 ## Recommended models
 
