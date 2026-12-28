@@ -91,6 +91,9 @@ GitEx commands:
   git download [--no-color]
     Fetch all remotes, prune local tags, and create or fast-forward branches.
 
+  git epic <slug> [--id <id>] [--pipeline <name>] [--no-color]
+    Start an epic branch from the development trunk, in a new worktree.
+
   git fell [<branch>] [--no-color]
     Delete all local branches merged into the default or given branch.
 
@@ -162,6 +165,9 @@ GitEx commands:
 
   git tags [--no-color]
     List all tags, the tags of the most recent commits first.
+
+  git temp <slug> [--id <id>] [--pipeline <name>] [--no-color]
+    Start a temp branch from the development trunk, in a new worktree.
 
   git track [<path>] [--all|-A] [--no-color]
     Start tracking new files, by staging the given path or all changes.

@@ -1,11 +1,13 @@
 # Sharing fixtures
 # Ref: https://docs.pytest.org/en/6.2.x/fixture.html#scope-sharing-fixtures-across-classes-modules-packages-or-session
 
+import os
+import shutil
 from pathlib import Path
 
 import pytest
 
-from helper import TestRepo
+from helper import PipelineProject, TestRepo
 
 
 @pytest.fixture(autouse=True)
@@ -36,6 +38,42 @@ def repo():
     repo.git.config("--local", "user.email", "john.doe@example.com")
 
     return repo
+
+
+@pytest.fixture
+def make_project(monkeypatch):
+    """
+    Get a function that creates a temporary project laid out for the pipeline
+    workflow, with the given branches. The first is checked out in `default`.
+    The developer's own Git configuration is kept out of it.
+    """
+
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_EDITOR", "true")
+    monkeypatch.delenv("GITEX_DEFAULT_REMOTE_NAME", raising=False)
+
+    def _make_project(*branches):
+        return PipelineProject(branches)
+
+    return _make_project
+
+
+@pytest.fixture
+def project(make_project):
+    """Create a temporary project with every trunk of the "latest" pipeline."""
+
+    return make_project("latest/dev", "latest/test", "latest/ready", "latest/release")
+
+
+@pytest.fixture(params=["bash", "dash"])
+def shell(request):
+    """Run a test under each shell. Dash catches most bashisms."""
+
+    if shutil.which(request.param) is None:
+        pytest.skip(f"{request.param} is not installed.")
+
+    return request.param
 
 
 @pytest.fixture

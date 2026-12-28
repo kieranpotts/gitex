@@ -11,9 +11,7 @@
 #
 
 # Python tool artifacts.
-__pycache__/*
-.pytest_cache/*
-.ruff_cache/*
+test/__pycache__/*
 
 # Temporary files.
 tmp/*

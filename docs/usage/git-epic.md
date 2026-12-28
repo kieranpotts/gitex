@@ -1,23 +1,18 @@
 # `git epic`
 
-> [!NOTE]
-> This page describes planned behavior. `git epic --help` and `-h` show
-> usage instructions. Without a help flag, the command reports an error
-> and exits with status `1`.
-
 Start a long-lived epic branch, cut from the tip of the delivery pipeline's development trunk, and checked out in a new worktree of its own.
 
 An epic branch carries a large body of work that takes a long time, or that several people work on together, eg. a rewrite of a subsystem. It is named `[<pipeline>/]epic/[<id>-]<slug>`, eg. `latest/epic/billing-v2-rewrite`. Unlike a temp branch, an epic branch is shared, so its history is never rewritten. While the work goes on, the development trunk is merged into the epic to keep it current. When the work is done, the epic is squashed into the development trunk as a single commit. [`git integrate`](./git-integrate.md) does both. For a small piece of work owned by one person, use [`git temp`](./git-temp.md) instead.
 
 The command works like this:
 
-1. It brings the development trunk, `[<pipeline>/]dev`, up to date with the remote. Where a worktree has the trunk checked out, the trunk is fast-forwarded there, but only if that worktree is clean. Where no worktree has it, the local branch is fast-forwarded with `git fetch origin dev:dev`. Either way, only a fast-forward is allowed. If the local trunk has diverged from the remote, the command stops.
+1. It brings the development trunk, `[<pipeline>/]dev`, up to date with the remote. Only a fast-forward is allowed. If the trunk is behind the remote, and a worktree has it checked out, that worktree must be clean. If the local trunk has diverged from the remote, the command stops. If the local trunk only has commits that the remote does not, it is used as it is.
 
 2. It checks that the new branch name is free, both locally and on the remote, and that nothing exists yet at the new worktree's path.
 
 3. It creates the branch at the tip of the development trunk, checked out in a new worktree beside the others, named after the branch with each `/` replaced by `-`, eg. `<project>/latest-epic-billing-v2-rewrite`.
 
-The current worktree may be dirty unless it has the development trunk checked out. No worktree is switched to another branch, and nothing is committed or pushed. Because an epic is shared, you will usually want to push it straight away, with the command printed on the last line of the output.
+The current worktree may be dirty, unless it has the development trunk checked out and the trunk is behind the remote. No worktree is switched to another branch, and nothing is committed or pushed. Because an epic is shared, you will usually want to push it straight away, with the command printed on the last line of the output.
 
 ## Usage
 
@@ -55,11 +50,11 @@ The command fetches from the `origin` remote, or from the remote named by [`GITE
 
 The command stops before creating the epic branch in any of these cases:
 
-- The repository is not laid out as described above.
+- The repository is not laid out as described above, or the command is run from outside a worktree, eg. from the directory that holds `.bare`.
 - The slug or the identifier is invalid, or the full branch name is not a valid Git ref.
 - The pipeline cannot be determined, eg. the current branch is `main`, and `--pipeline` is not given.
 - The pipeline has no development trunk, eg. there is no `v2/dev`.
-- The development trunk's worktree has uncommitted changes, or a merge in progress.
+- The development trunk is behind the remote, and its worktree has uncommitted changes, or a merge or another operation in progress.
 - The local development trunk has diverged from the remote.
 - The branch name is already taken, locally or on the remote. Choose a more specific slug.
 - A file or directory already exists at the new worktree's path.
@@ -71,7 +66,7 @@ The first two lines of stdout are fixed, so that a script can read them.
 1. The new branch name.
 2. The absolute path of the new worktree.
 
-These are followed by the commit the branch was cut from, and the command to publish the branch. Warnings and errors go to stderr.
+These are followed by the commit the branch was cut from, and the command to publish the branch, if there is a remote. Warnings and errors go to stderr.
 
 ## Exit status
 
