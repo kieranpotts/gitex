@@ -1,10 +1,5 @@
 # `git integrate`
 
-> [!NOTE]
-> This page describes planned behavior. `git integrate --help` and `-h` show
-> usage instructions. Without a help flag, the command reports an error
-> and exits with status `1`.
-
 Integrate the checked-out branch into another branch of the same delivery pipeline, working on the target in its own worktree.
 
 The branch checked out in the current worktree is the source. The target is the branch the work lands on. The strategy depends on what kind of branch each one is:
@@ -47,6 +42,8 @@ $ git integrate [<target>] [-m <description>] [--no-color]
 ```
 
 The `<target>` defaults to the pipeline's development trunk, `[<pipeline>/]dev`, when the source is a temp or epic branch. When the source is a trunk, the target must be given. You may give the target with or without the pipeline's prefix, eg. `test` or `latest/test`.
+
+A branch of the source's own pipeline is preferred, if both names exist.
 
 Where no worktree has the target checked out, one is created beside the others, named after the branch with each `/` replaced by `-`, eg. `<project>/latest-test`.
 
@@ -97,9 +94,9 @@ The pipeline is read from the source branch: `latest/dev` gives `latest`, `v1/te
 
 The command fetches from the `origin` remote, or from the remote named by [`GITEX_DEFAULT_REMOTE_NAME`](../configuration.md#gitex_default_remote_name). If the repository has no such remote, the command warns, skips the fetch, and works from local refs.
 
-The command stops, and changes nothing, in any of these cases:
+The command stops in any of these cases. Nothing is changed, except that the shared branches may have been fast-forwarded to their copies on the remote.
 
-- The repository is not laid out as described above.
+- The repository is not laid out as described above, or the command is run from outside a worktree, eg. from the directory that holds `.bare`.
 - The current worktree's `HEAD` is detached, so there is no source branch.
 - The current worktree or the target's worktree has uncommitted changes, or a merge, rebase, or squash in progress.
 - The source is a trunk, and no target is given.
@@ -108,7 +105,8 @@ The command stops, and changes nothing, in any of these cases:
 - A temp branch carries a commit flagged `WIP` or `TEMPORARY`. A broken build, or a commit meant to be reverted, must not reach the trunk.
 - A shared branch has diverged from its copy on the remote.
 - `-m` is missing when integrating an epic, or given for any other pair.
-- The squash commit's subject would be longer than 72 characters.
+- The squash commit's subject would be longer than 72 characters, or none of the epic's commits has a type that it can take.
+- A worktree is needed for the target, and something already exists at its path.
 - A fast-forward is not possible.
 
 ## Output
@@ -119,9 +117,9 @@ The first three lines of stdout are fixed, so that a script can read them.
 2. The absolute path of the target's worktree.
 3. The strategy used: `rebase-and-fast-forward`, `merge-down-and-squash`, `merge-commit`, or `fast-forward`.
 
-These are followed by the command to publish the integrated branches.
+These are followed by the command to publish the integrated branches, if there is a remote.
 
-When the source is already integrated, the first two lines describe the target as it stands, and the strategy line is omitted.
+When the source is already integrated, the first two lines describe the target as it stands, and the strategy line is omitted. The second line is empty if no worktree has the target checked out.
 
 When the run stops on a conflict, stdout holds only the conflicted paths, one per line.
 
@@ -130,8 +128,8 @@ Warnings and errors go to stderr.
 ## Exit status
 
 - `0`: The source was integrated into the target.
-- `1`: An error, a refusal, or a conflict. Both branches are left as they were before the run, except that an epic may keep its merge-down commit.
-- `2`: Nothing to do. The source is already an ancestor of the target.
+- `1`: An error, a refusal, or a conflict. Both branches are left as they were before the run, except that a shared branch may have been fast-forwarded to its copy on the remote, and an epic may keep its merge-down commit.
+- `2`: Nothing to do. The source is already an ancestor of the target, or it is an epic that would add nothing to the trunk, eg. because it has already been squashed.
 
 ## Examples
 
@@ -190,16 +188,16 @@ The merge-down stops on a conflict:
 ```
 $ git integrate -m "rewrite billing engine"
 src/billing/invoice.ts
-error: Merging latest/dev into latest/epic/billing-v2-rewrite stopped on a conflict.
-Resolve the conflict by merging latest/dev into the epic yourself, then run git integrate again.
+error: Merging 'latest/dev' into 'latest/epic/billing-v2-rewrite' stopped on a conflict.
+Merge 'latest/dev' into 'latest/epic/billing-v2-rewrite' yourself, and resolve the conflict, then run 'git integrate' again.
 ```
 
 The target carries a commit that the source does not:
 
 ```
 $ git integrate test
-error: latest/test cannot be fast-forwarded to latest/dev.
-latest/test carries a commit that is not on latest/dev. Every change must reach a trunk from dev.
+error: 'latest/test' cannot be fast-forwarded to 'latest/dev'.
+'latest/test' has a commit that is not on 'latest/dev'. Every change must reach a trunk from dev.
 ```
 
 ## See also

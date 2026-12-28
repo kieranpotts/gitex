@@ -2,8 +2,8 @@
 set -eu
 
 #
-# git-integrate - Show help for the planned branch integration command.
-# The following description covers the planned behavior.
+# git-integrate - Integrate the checked-out branch into another branch of the
+# same delivery pipeline, using the strategy the pair of branches calls for.
 #
 # A temp branch is rebased onto the development trunk, then the trunk is
 # fast-forwarded. An epic branch has the trunk merged into it, then it is
@@ -24,6 +24,9 @@ set -eu
 #   --no-color        Disable colored output
 #   -h, --help        Show usage instructions
 #
+# Environment:
+#   GITEX_DEFAULT_REMOTE_NAME  The remote to fetch from, if not `origin`
+#
 # Exit status:
 #   0  The source was integrated into the target
 #   1  An error, a refusal, or a conflict
@@ -34,6 +37,8 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+# shellcheck source=../lib/pipeline.sh
+. "$(dirname "$0")/../lib/pipeline.sh"
 
 _print_help() {
   cat <<EOF
@@ -48,6 +53,9 @@ Options:
   --no-color        Disable colored output.
   --help, -h        Show usage instructions.
 
+Environment:
+  GITEX_DEFAULT_REMOTE_NAME  The remote to fetch from. Defaults to 'origin'.
+
 Examples:
   $ git integrate
   $ git integrate -m "rewrite billing engine"
@@ -55,138 +63,488 @@ Examples:
 EOF
 }
 
+# Record the first usage error.
+# Usage: _usage_error "<message>"
+_usage_error() {
+  if [ -z "${usage_error}" ]; then
+    usage_error="$1"
+  fi
+  return 0
+}
+
+# Print the subjects of the source's commits that are not on the target,
+# oldest first. Merge commits are left out.
+_source_subjects() {
+  git log --no-show-signature --no-merges --topo-order --reverse --format=%s \
+    "refs/heads/${target}..refs/heads/${source}" || return 1
+  return 0
+}
+
+# Set `source` and `source_kind` from the checked-out branch, and select its
+# pipeline.
+_find_source() {
+  if ! source_ref="$(git symbolic-ref --quiet HEAD 2>/dev/null)"; then
+    print_error "HEAD is detached, so there is no branch to integrate."
+    print_hint "Switch to the branch to integrate, then try again."
+    return 1
+  fi
+  source="${source_ref#refs/heads/}"
+
+  if ! source_pipeline="$(pipeline_of "${source}")"; then
+    print_error "Branch '${source}' does not belong to a delivery pipeline."
+    print_hint "Run 'git integrate' from the worktree of a trunk, or of a temp or epic branch."
+    return 1
+  fi
+  pipeline_prefix="${source_pipeline:+${source_pipeline}/}"
+  source_kind="$(branch_kind "${source}")"
+  return 0
+}
+
+# Set `target` to the full name of the given branch, and `target_kind`. The
+# source's own pipeline is tried first. The branch may be in another pipeline,
+# which is reported as a backport.
+# Usage: _find_target "<name>" || return 1
+_find_target() {
+  target="${pipeline_prefix}$1"
+  if ! branch_exists "${target}"; then
+    target="$1"
+    if ! branch_exists "${target}"; then
+      print_error "There is no branch '${pipeline_prefix}${target#"${pipeline_prefix}"}'."
+      print_hint "Run 'git branch --all' to list the branches."
+      return 1
+    fi
+  fi
+
+  if ! target_pipeline="$(pipeline_of "${target}")"; then
+    print_error "Branch '${target}' does not belong to a delivery pipeline."
+    print_hint "Name a trunk or an epic branch as the target."
+    return 1
+  fi
+  if [ "${target_pipeline}" != "${source_pipeline}" ]; then
+    print_error "'${target}' is in another pipeline than '${source}'."
+    print_hint "To backport a change to another pipeline, cherry-pick it onto a temp branch there."
+    return 1
+  fi
+  target_kind="$(branch_kind "${target}")"
+  return 0
+}
+
+# Set `strategy` from the kinds of the two branches.
+_choose_strategy() {
+  case "${source_kind}:${target_kind}" in
+    temp:dev)
+      strategy=rebase-and-fast-forward
+      ;;
+    epic:dev)
+      strategy=merge-down-and-squash
+      ;;
+    dev:epic)
+      strategy=merge-commit
+      ;;
+    dev:test|test:ready|ready:release)
+      strategy=fast-forward
+      ;;
+    dev:ready)
+      if branch_exists "${pipeline_prefix}test"; then
+        print_error "'${source}' cannot be promoted straight to '${target}'."
+        print_hint "Promote it to '${pipeline_prefix}test' first."
+        return 1
+      fi
+      strategy=fast-forward
+      ;;
+    *)
+      print_error "'${source}' cannot be integrated into '${target}'."
+      print_hint "Temp and epic branches go into dev, and dev into an epic. Trunks are promoted one at a time, from dev to test, ready, then release."
+      return 1
+      ;;
+  esac
+  return 0
+}
+
+# Succeed if the source has nothing to add to the target. Once an epic has
+# been squashed, it is never an ancestor of the trunk. So try the merge, which
+# touches no branch and no worktree, and see if it would change the trunk.
+# Return 1 if there is something to add, or 2 on an error.
+_is_integrated() {
+  if git merge-base --is-ancestor "refs/heads/${source}" "refs/heads/${target}"; then
+    return 0
+  fi
+  if [ "${strategy}" != merge-down-and-squash ]; then
+    return 1
+  fi
+
+  trial_status=0
+  trial_tree="$(git merge-tree --write-tree "refs/heads/${target}" \
+    "refs/heads/${source}" 2>/dev/null)" || trial_status=$?
+  if [ "${trial_status}" -gt 1 ]; then
+    print_error "Failed to compare '${source}' with '${target}'."
+    print_hint "Check that the branches share some history, and that you have Git 2.38 or later."
+    return 2
+  fi
+  if [ "${trial_status}" -eq 0 ] \
+    && [ "${trial_tree}" = "$(git rev-parse "refs/heads/${target}^{tree}")" ]; then
+    return 0
+  fi
+  return 1
+}
+
+# Refuse a temp branch with commits that must not reach the trunk.
+_check_temp_commits() {
+  while IFS= read -r check_subject; do
+    case "${check_subject}" in
+      *" - WIP"|*" - TEMPORARY")
+        print_error "'${source}' has a commit that must not reach '${target}': '${check_subject}'."
+        print_hint "Finish, reword, or drop the commit, then try again."
+        return 1
+        ;;
+    esac
+  done <<EOF
+$(_source_subjects)
+EOF
+  return 0
+}
+
+# Set `squash_message` from the description and the epic's commits. The type is
+# the one with the most impact.
+_compose_squash_message() {
+  squash_rank=0
+  squash_type=""
+  squash_flag=""
+  squash_body=""
+
+  while IFS= read -r squash_subject; do
+    case "${squash_subject}" in
+      "behavior: "*) subject_rank=8 ;;
+      "fix: "*) subject_rank=7 ;;
+      "quality: "*) subject_rank=6 ;;
+      "maintenance: "*) subject_rank=5 ;;
+      "step: "*) subject_rank=4 ;;
+      "refactor: "*) subject_rank=3 ;;
+      "style: "*) subject_rank=2 ;;
+      "chore: "*) subject_rank=1 ;;
+      *) subject_rank=0 ;;
+    esac
+    if [ "${subject_rank}" -gt "${squash_rank}" ]; then
+      squash_rank="${subject_rank}"
+      squash_type="${squash_subject%%:*}"
+    fi
+
+    case "${squash_subject}" in
+      *" - BREAKING")
+        squash_flag=" - BREAKING"
+        ;;
+      *" - INCOMPAT")
+        squash_flag="${squash_flag:- - INCOMPAT}"
+        ;;
+    esac
+
+    squash_body="${squash_body}
+- ${squash_subject}"
+  done <<EOF
+$(_source_subjects)
+EOF
+
+  if [ "${squash_rank}" -eq 0 ]; then
+    print_error "No commit on '${source}' has a type that the squash commit can take."
+    print_hint "At least one subject must start with a type such as 'behavior:', 'fix:', or 'chore:'."
+    return 1
+  fi
+
+  squash_title="${squash_type}: ${description}${squash_flag}"
+  squash_message="${squash_title}
+${squash_body}"
+
+  # Dash counts bytes in `${#name}`, so count the characters with `wc`. The
+  # arithmetic strips the padding that some versions of `wc` add.
+  squash_length=$(($(printf '%s' "${squash_title}" | wc -m)))
+  if [ "${squash_length}" -gt 72 ]; then
+    print_error "The squash commit's subject would be ${squash_length} characters long: '${squash_title}'."
+    print_hint "Give a shorter description. The subject can have at most 72 characters, and preferably no more than 50."
+    return 1
+  fi
+  if [ "${squash_length}" -gt 50 ]; then
+    print_warning "The squash commit's subject is ${squash_length} characters long."
+    print_hint "Prefer subjects of no more than 50 characters."
+  fi
+  return 0
+}
+
+# Undo a rebase or merge that stopped, and report why. The conflicted paths are
+# the only output on stdout. Always return 1.
+# Usage: _undo "<path>" "<rebase|merge>" "<what failed>" "<Git's output>" "<hint>"
+_undo() {
+  undo_paths="$(git -C "$1" -c core.quotePath=false diff --no-relative \
+    --name-only --diff-filter=U 2>/dev/null || true)"
+
+  # The operation may have failed before it started, eg. because of a hook.
+  if [ -n "$(operation_in_progress "$1")" ] \
+    && ! git -C "$1" "$2" --abort >/dev/null 2>&1; then
+    printf '%s\n' "$4" >&2
+    print_error "$3 failed, and could not be undone."
+    print_hint "Run 'git $2 --abort' in '$1'."
+    return 1
+  fi
+
+  if [ -n "${undo_paths}" ]; then
+    printf '%s\n' "${undo_paths}"
+    print_error "$3 stopped on a conflict."
+    print_hint "$5"
+    return 1
+  fi
+
+  printf '%s\n' "$4" >&2
+  print_error "$3 failed."
+  print_hint "Fix the problem reported by Git, then try again."
+  return 1
+}
+
+# Merge one branch into another, in the worktree of the second, with a merge
+# commit. Options are given in full, to override the user's configuration.
+# Usage: _merge "<from>" "<into>" "<path>" || return 1
+_merge() {
+  if ! merge_output="$(git -C "$3" merge --quiet --no-ff --no-edit --no-log \
+    -m "merge: sync with $1" "refs/heads/$1" 2>&1)"; then
+    _undo "$3" merge "Merging '$1' into '$2'" "${merge_output}" \
+      "Merge '$1' into '$2' yourself, and resolve the conflict, then run 'git integrate' again."
+    return 1
+  fi
+  return 0
+}
+
+# Fast-forward the target to the source, in the target's worktree.
+_fast_forward() {
+  if ! git -C "${target_path}" merge --quiet --ff-only "refs/heads/${source}" >&2; then
+    print_error "Failed to fast-forward '${target}' to '${source}'."
+    print_hint "Fix the problem reported by Git, then try again."
+    return 1
+  fi
+  return 0
+}
+
+# Rebase the temp branch onto the trunk, then fast-forward the trunk. If the
+# trunk cannot be moved, put the temp branch back.
+_rebase_and_fast_forward() {
+  if ! rebase_output="$(git rebase --quiet --no-autostash --no-rebase-merges \
+    --no-update-refs "refs/heads/${target}" 2>&1)"; then
+    _undo "${source_path}" rebase "Rebasing '${source}' onto '${target}'" "${rebase_output}" \
+      "Rebase the branch yourself with 'git rebase ${target}', and resolve the conflict, then run 'git integrate' again."
+    return 1
+  fi
+
+  if ! _fast_forward; then
+    if ! git reset --quiet --keep "${source_tip}" >&2; then
+      print_hint "'${source}' was rebased. Its tip was $(git rev-parse --short "${source_tip}")."
+    fi
+    return 1
+  fi
+
+  if [ "$(git rev-parse HEAD)" != "${source_tip}" ] && [ -n "${pipeline_remote}" ] \
+    && git show-ref --verify --quiet "refs/remotes/${pipeline_remote}/${source}"; then
+    print_warning "'${source}' was rebased, so its copy on '${pipeline_remote}' is out of date."
+    print_hint "Delete the remote copy, or replace it with 'git push --force-with-lease ${pipeline_remote} ${source}'."
+  fi
+  return 0
+}
+
+# Merge the trunk into the epic, then squash the epic into the trunk. The epic
+# then contains the trunk, so the squash itself cannot conflict. If the commit
+# fails, eg. because a hook rejects it, the trunk is put back, but the epic
+# keeps its merge commit.
+_merge_down_and_squash() {
+  _merge "${target}" "${source}" "${source_path}" || return 1
+
+  # `--ff` overrides `merge.ff=false`, which Git refuses to combine with
+  # `--squash`. Git reports the squash even with `--quiet`, so its output is
+  # captured, and shown only on failure.
+  if ! squash_output="$(git -C "${target_path}" merge --quiet --ff --squash \
+    "refs/heads/${source}" 2>&1)"; then
+    printf '%s\n' "${squash_output}" >&2
+  elif printf '%s\n' "${squash_message}" \
+    | git -C "${target_path}" commit --quiet --file=- >&2; then
+    return 0
+  fi
+
+  print_error "Failed to commit the squashed epic to '${target}'."
+  if git -C "${target_path}" reset --quiet --merge >&2; then
+    print_hint "'${target}' was not changed. Fix the problem reported by Git, then try again."
+  else
+    print_hint "The squash could not be undone. To discard it, run 'git reset --hard' in '${target_path}'."
+  fi
+  return 1
+}
+
 main() {
 
   # Parse options. Act on them only once the whole command line has been
-  # read, so their order doesn't matter. --help beats every other option.
+  # read, so their order doesn't matter. --help beats every usage error.
+  target_name=""
+  description=""
+  has_target=false
+  has_description=false
   help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
+      -m)
+        if [ "${has_description}" = true ]; then
+          _usage_error "-m can only be given once."
+        fi
+        has_description=true
+        if [ -z "${2:-}" ] || [ "${2#--}" != "$2" ]; then
+          _usage_error "-m requires a value."
+        else
+          description="$2"
+          shift
+        fi
+        ;;
       --no-color)
         disable_color
         ;;
       -h|--help)
         help=true
         ;;
+      -*)
+        _usage_error "Unknown option '$1'."
+        ;;
+      "")
+        _usage_error "The target cannot be empty."
+        ;;
+      *)
+        if [ "${has_target}" = true ]; then
+          _usage_error "Unexpected argument '$1'."
+        fi
+        target_name="$1"
+        has_target=true
+        ;;
     esac
     shift
   done
+
+  case "${description}" in
+    *"
+"*)
+      _usage_error "The description must be a single line."
+      ;;
+  esac
 
   if [ "${help}" = true ]; then
     _print_help
     return 0
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-  #
-  # The spec is docs/usage/git-integrate.md. The skipped tests in
-  # test/test_git_integrate.py list the cases to cover.
-  #
-  # Notes for the implementation:
-  #
-  # - Shared code. Take the layout check, pipeline mapping, remote handling,
-  #   worktree lookup, clean-worktree check, and fast-forward from the remote
-  #   from lib/pipeline.sh. bin/git-temp describes each of them.
-  #
-  # - Option parsing. Copy bin/git-author. Accept at most one positional
-  #   argument, the target. `-m` takes a value, and giving it twice is a
-  #   usage error.
-  #
-  # - Source. The source is `git symbolic-ref --quiet --short HEAD`. Refuse
-  #   if it fails (detached `HEAD`). The pipeline comes from the source, never
-  #   from the `default` worktree.
-  #
-  # - Target. Where no target is given, use "${prefix}dev" for a temp or epic
-  #   source, and refuse for a trunk source. Where one is given, use it as it
-  #   is if `refs/heads/<target>` or `refs/remotes/<remote>/<target>` exists,
-  #   or else prefix it with "${prefix}". That way `test` and `latest/test`
-  #   both work, and `v2/dev` from a `latest/*` source still resolves to
-  #   `v2/dev`, so that the backport check can catch it.
-  #
-  # - Strategy. Classify each branch as temp, epic, dev, test, ready, or
-  #   release, with a helper such as `branch_kind <branch> <prefix>`. Refuse
-  #   if the target's pipeline differs from the source's. Then choose the
-  #   strategy with one `case "${source_kind}:${target_kind}"`:
-  #     temp:dev       ->  rebase-and-fast-forward
-  #     epic:dev       ->  merge-down-and-squash
-  #     dev:epic       ->  merge-commit
-  #     dev:test|test:ready|ready:release  ->  fast-forward
-  #     dev:ready      ->  fast-forward, only where "${prefix}test" exists
-  #                        neither locally nor on the remote
-  #     *              ->  refuse
-  #
-  # - Order of checks. Make every check that changes nothing first: usage,
-  #   layout, a clean current worktree, the strategy, the pipeline, `-m`, the
-  #   squash subject's length, and `WIP` or `TEMPORARY` flags. Only then
-  #   create a missing target worktree, with
-  #   `git worktree add --quiet <path> <target>`, so that a refusal never
-  #   leaves a new worktree behind. Fast-forward a target that has no
-  #   worktree yet with `git fetch "${remote}" "${target}:${target}"` before
-  #   creating its worktree. Never fast-forward a temp branch from the
-  #   remote, because its local copy is authoritative.
-  #
-  # - WIP check. For a temp source, refuse if any subject from
-  #   `git log --no-merges --format=%s "${target}..${source}"` matches
-  #   `*" - WIP"` or `*" - TEMPORARY"`.
-  #
-  # - Already integrated. Exit 2 if
-  #   `git merge-base --is-ancestor "${source}" "${target}"` succeeds. An
-  #   epic that has been squashed is never an ancestor of the trunk, though.
-  #   Treat it as integrated when the trunk is an ancestor of the epic and
-  #   `git diff --quiet "${target}" "${source}"` succeeds. Otherwise a second
-  #   run would reach `git commit` with nothing staged, and fail.
-  #
-  # - Squash message. Take the epic's subjects, oldest first, from
-  #   `git log --no-merges --reverse --format=%s "${target}..${source}"`.
-  #   Before the merge-down, this gives the same list as afterwards, so
-  #   compute and check the message before changing anything. Get each type
-  #   with "${subject%%:*}", and rank it with a `case` that maps behavior=8,
-  #   fix=7, quality=6, maintenance=5, step=4, refactor=3, style=2, chore=1,
-  #   and anything else to 0. Refuse if the highest rank is 0. Set the flag
-  #   with `case` on `*" - BREAKING"` and `*" - INCOMPAT"`. Build the body
-  #   with `printf -- '- %s\n'`. Write the message to a `mktemp` file, remove
-  #   it in a `trap` on EXIT, and commit with
-  #   `git -C "${target_worktree}" commit --quiet -F "${message_file}"`.
-  #
-  # - Commands, per strategy. Run each in the worktree named, and never pass
-  #   `--no-verify`, `--allow-empty`, `-X ours`, or `-X theirs`.
-  #     rebase-and-fast-forward:
-  #       git rebase --quiet "${target}"
-  #       git -C "${target_worktree}" merge --ff-only --quiet "${source}"
-  #     merge-down-and-squash:
-  #       git merge --no-ff --no-edit -m "merge: sync with ${target}" "${target}"
-  #       git -C "${target_worktree}" merge --squash --quiet "${source}"
-  #       git -C "${target_worktree}" commit --quiet -F "${message_file}"
-  #     merge-commit:
-  #       git -C "${target_worktree}" merge --no-ff --no-edit \
-  #         -m "merge: sync with ${source}" "${source}"
-  #     fast-forward:
-  #       git -C "${target_worktree}" merge --ff-only --quiet "${source}"
-  #
-  # - Conflicts. When a rebase or merge exits non-zero, print the output of
-  #   `git -C <path> diff --name-only --diff-filter=U` to stdout, then abort
-  #   in the same worktree: `git rebase --abort` after a rebase,
-  #   `git merge --abort` after a merge, or `git reset --merge` after a squash
-  #   merge. Then print the error to stderr, and return 1. A failing
-  #   fast-forward is not a conflict. Report that the target carries a commit
-  #   the source does not.
-  #
-  # - Hook rejection. If the squash commit fails, eg. because a commit-msg
-  #   hook rejects it, run `git -C "${target_worktree}" reset --merge`, and
-  #   return 1. The epic keeps its merge-down commit.
-  #
-  # - Output. Print the data lines with plain printf. Line 1 is
-  #   "<target> $(git rev-parse --short <target>)", line 2 is the target
-  #   worktree, line 3 is the strategy token, and the last line is
-  #   `To publish: git push <remote> <refs>`. The refs are the target, plus
-  #   the source after a merge-down, because the epic gained a commit. After
-  #   rebasing a temp branch that has an upstream, consider a warning that its
-  #   remote copy is now out of date.
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git integrate --help' for more information."
+    return 1
+  fi
 
-  print_error "git-integrate is not implemented yet."
-  print_hint "See docs/usage/git-integrate.md for the planned behavior."
-  return 1
+  pipeline_open || return 1
+
+  # Work from the top of the worktree, because a rebase or a merge could
+  # delete the current directory.
+  source_path="$(git rev-parse --show-toplevel)"
+  cd "${source_path}" || return 1
+
+  _find_source || return 1
+  if [ "${has_target}" = false ]; then
+    case "${source_kind}" in
+      temp|epic)
+        target_name=dev
+        ;;
+      *)
+        print_error "A target is required, because '${source}' is a trunk."
+        print_hint "Name the target, eg. 'git integrate test'."
+        return 1
+        ;;
+    esac
+  fi
+  require_clean "${source_path}" || return 1
+
+  pipeline_fetch || return 1
+  _find_target "${target_name}" || return 1
+  _choose_strategy || return 1
+
+  if [ "${strategy}" = merge-down-and-squash ]; then
+    if [ "${has_description}" = false ]; then
+      print_error "A description is required to squash an epic."
+      print_hint "Describe the epic's outcome with '-m <description>'."
+      return 1
+    fi
+  elif [ "${has_description}" = true ]; then
+    print_error "-m is only for squashing an epic into the development trunk."
+    print_hint "Run the command again without -m."
+    return 1
+  fi
+
+  target_path="$(worktree_of "${target}")"
+  if [ -n "${target_path}" ]; then
+    require_clean "${target_path}" || return 1
+  fi
+
+  # Bring the shared branches up to date. A temp branch is personal, so its
+  # local copy is taken as it is.
+  sync_branch "${target}" || return 1
+  if [ "${source_kind}" != temp ]; then
+    sync_branch "${source}" || return 1
+  fi
+  source_tip="$(git rev-parse HEAD)"
+
+  integrated_status=0
+  _is_integrated || integrated_status=$?
+  if [ "${integrated_status}" -eq 0 ]; then
+    printf '%s %s\n%s\n' "${target}" \
+      "$(git rev-parse --short "refs/heads/${target}")" "${target_path}"
+    print_hint "'${source}' is already integrated into '${target}'."
+    return 2
+  elif [ "${integrated_status}" -ne 1 ]; then
+    return 1
+  fi
+
+  # Make the last checks before anything is integrated, or a worktree is
+  # created.
+  case "${strategy}" in
+    rebase-and-fast-forward)
+      _check_temp_commits || return 1
+      ;;
+    merge-down-and-squash)
+      _compose_squash_message || return 1
+      ;;
+    fast-forward)
+      if ! git merge-base --is-ancestor "refs/heads/${target}" "refs/heads/${source}"; then
+        print_error "'${target}' cannot be fast-forwarded to '${source}'."
+        print_hint "'${target}' has a commit that is not on '${source}'. Every change must reach a trunk from dev."
+        return 1
+      fi
+      ;;
+  esac
+
+  target_path="$(ensure_worktree "${target}")" || return 1
+
+  publish_refs="${target}"
+  case "${strategy}" in
+    rebase-and-fast-forward)
+      _rebase_and_fast_forward || return 1
+      ;;
+    merge-down-and-squash)
+      _merge_down_and_squash || return 1
+      publish_refs="${target} ${source}"
+      ;;
+    merge-commit)
+      _merge "${source}" "${target}" "${target_path}" || return 1
+      ;;
+    fast-forward)
+      _fast_forward || return 1
+      ;;
+  esac
+
+  # The first three lines are fixed, so that a script can read them.
+  printf '%s %s\n' "${target}" "$(git rev-parse --short "refs/heads/${target}")"
+  printf '%s\n' "${target_path}" "${strategy}"
+  if [ -n "${pipeline_remote}" ]; then
+    printf 'To publish: git push %s %s\n' "${pipeline_remote}" "${publish_refs}"
+  fi
+  return 0
 }
 
 main "$@"

@@ -105,6 +105,16 @@ pipeline_of() {
   return 1
 }
 
+# Print what kind of branch a branch of the selected pipeline is: `temp`,
+# `epic`, `dev`, `test`, `ready`, or `release`. Call `pipeline_of` first, to
+# check that the branch belongs to that pipeline.
+# Usage: kind="$(branch_kind "<branch>")"
+branch_kind() {
+  kind_name="${1#"${pipeline_prefix}"}"
+  printf '%s\n' "${kind_name%%/*}"
+  return 0
+}
+
 # Set `pipeline_prefix` from the named pipeline or, if the name is empty, from
 # the branch checked out in the current worktree. If `HEAD` is detached there,
 # use the branch checked out in the `default` worktree.
@@ -159,6 +169,36 @@ worktree_of() {
   git worktree list --porcelain | awk -v ref="refs/heads/$1" '
     /^worktree / { path = substr($0, 10) }
     $0 == "branch " ref { print path; exit }'
+  return 0
+}
+
+# Print the path at which a branch's new worktree is created: beside the
+# others, and named after the branch, with each `/` replaced by `-`.
+# Usage: path="$(new_worktree_path "<branch>")"
+new_worktree_path() {
+  printf '%s/%s\n' "${pipeline_project}" "$(printf '%s' "$1" | tr '/' '-')"
+  return 0
+}
+
+# Print the path of the worktree that has a local branch checked out, creating
+# the worktree if there is none.
+# Usage: path="$(ensure_worktree "<branch>")" || return 1
+ensure_worktree() {
+  ensure_path="$(worktree_of "$1")"
+  if [ -z "${ensure_path}" ]; then
+    ensure_path="$(new_worktree_path "$1")"
+    if [ -e "${ensure_path}" ]; then
+      print_error "Cannot create a worktree for '$1', because '${ensure_path}' already exists."
+      print_hint "Move the existing file or directory, or check out '$1' in another worktree."
+      return 1
+    fi
+    if ! git worktree add --quiet "${ensure_path}" "$1" >&2; then
+      print_error "Failed to create a worktree for '$1'."
+      print_hint "Fix the problem reported by Git, then try again."
+      return 1
+    fi
+  fi
+  printf '%s\n' "${ensure_path}"
   return 0
 }
 
@@ -336,7 +376,7 @@ start_branch() {
 
   require_free_name "${start_name}" || return 1
 
-  start_path="${pipeline_project}/$(printf '%s' "${start_name}" | tr '/' '-')"
+  start_path="$(new_worktree_path "${start_name}")"
   if [ -e "${start_path}" ]; then
     print_error "'${start_path}' already exists."
     print_hint "Choose a more specific slug, or move the existing file or directory."

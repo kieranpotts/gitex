@@ -123,16 +123,15 @@ draft body. Each test file holds live tests for the scaffold, plus the planned
 test cases as skipped stubs. The usage docs describe the intended behavior
 in full.
 
-- [x] Shared `lib/pipeline.sh`, with the functions that `git temp` and
-      `git epic` need, and a pytest fixture for a `.bare` project with an
-      `origin` remote.
-- [ ] Extend `lib/pipeline.sh` with what `git integrate`, `git bump`, and
-      `git release` need, eg. fetching tags, and finding or creating a
-      branch's worktree.
+- [x] Shared `lib/pipeline.sh`, with the functions that `git temp`, `git epic`,
+      and `git integrate` need, and a pytest fixture for a `.bare` project
+      with an `origin` remote.
+- [ ] Extend `lib/pipeline.sh` with what `git bump` and `git release` need,
+      eg. fetching tags.
 - [ ] `git release`
 - [x] `git temp`
 - [x] `git epic`
-- [ ] `git integrate`
+- [x] `git integrate`
 - [ ] `git bump`
 - [x] State the minimum Git version in `docs/requirements.md`.
 

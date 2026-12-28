@@ -121,6 +121,9 @@ GitEx commands:
   git ignored [--no-color]
     List the tracked files whose local changes are ignored.
 
+  git integrate [<target>] [-m <description>] [--no-color]
+    Integrate the current branch into another branch of the same pipeline.
+
   git last [--no-color]
     Show the last commit and its file statistics.
 
