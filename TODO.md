@@ -126,9 +126,9 @@ in full.
 - [x] Shared `lib/pipeline.sh`, with the functions that `git temp`, `git epic`,
       and `git integrate` need, and a pytest fixture for a `.bare` project
       with an `origin` remote.
-- [ ] Extend `lib/pipeline.sh` with what `git bump` and `git release` need,
-      eg. fetching tags.
-- [ ] `git release`
+- [ ] Extend `lib/semver.sh` with what `git bump` needs, and fetch the release
+      tags without failing on tags that have been moved on the remote.
+- [x] `git release`
 - [x] `git temp`
 - [x] `git epic`
 - [x] `git integrate`

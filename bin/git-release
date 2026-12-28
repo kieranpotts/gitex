@@ -2,9 +2,9 @@
 set -eu
 
 #
-# git-release - Show help or report that releases are not implemented yet.
-#
-# The following notes describe the planned release behavior.
+# git-release - Release a version, by tagging its version commit, and
+# fast-forwarding the release-ready and release trunks to that commit, each in
+# its own worktree.
 #
 # The version commit is the one commit on the source trunk (`test`, else
 # `dev`) whose subject is `version: <version>`. A pre-release is tagged, but
@@ -22,6 +22,9 @@ set -eu
 #   --no-color         Disable colored output
 #   -h, --help         Show usage instructions
 #
+# Environment:
+#   GITEX_DEFAULT_REMOTE_NAME  The remote to fetch from, if not `origin`
+#
 # Exit status:
 #   0  The release was cut, or an interrupted release was finished
 #   1  An error or a refusal
@@ -32,6 +35,10 @@ set -eu
 
 # shellcheck source=../lib/print.sh
 . "$(dirname "$0")/../lib/print.sh"
+# shellcheck source=../lib/pipeline.sh
+. "$(dirname "$0")/../lib/pipeline.sh"
+# shellcheck source=../lib/semver.sh
+. "$(dirname "$0")/../lib/semver.sh"
 
 _print_help() {
   cat <<EOF
@@ -46,6 +53,9 @@ Options:
   --no-color         Disable colored output.
   --help, -h         Show usage instructions.
 
+Environment:
+  GITEX_DEFAULT_REMOTE_NAME  The remote to fetch from. Defaults to 'origin'.
+
 Examples:
   $ git release 1.2.0
   $ git release 2.0.0 --pipeline v2
@@ -53,19 +63,240 @@ Examples:
 EOF
 }
 
+# Record the first usage error.
+# Usage: _usage_error "<message>"
+_usage_error() {
+  if [ -z "${usage_error}" ]; then
+    usage_error="$1"
+  fi
+  return 0
+}
+
+# Print the full hash of a local branch's tip, or nothing if there is no such
+# branch.
+# Usage: tip="$(_tip_of "<branch>")"
+_tip_of() {
+  git rev-parse -q --verify "refs/heads/$1^{commit}" 2>/dev/null || true
+  return 0
+}
+
+# Set `source` to the trunk that feeds the release-ready trunk.
+_find_source() {
+  source="${pipeline_prefix}test"
+  if ! branch_exists "${source}"; then
+    source="${pipeline_prefix}dev"
+  fi
+  if ! branch_exists "${source}"; then
+    print_error "There is no trunk '${pipeline_prefix}test' or '${source}' to release from."
+    print_hint "Check the pipeline's name. Run 'git branch --all' to list the branches."
+    return 1
+  fi
+  return 0
+}
+
+# Set `commit` and `short_commit` to the version commit on the source trunk.
+_find_version_commit() {
+
+  # `--grep` also matches the bodies of commits, so keep only the commits with
+  # exactly the right subject.
+  if ! candidates="$(git log --no-show-signature --format='%H %s' --fixed-strings \
+    --grep="version: ${version}" "refs/heads/${source}")"; then
+    print_error "Failed to read the history of '${source}'."
+    print_hint "Fix the problem reported by Git, then try again."
+    return 1
+  fi
+  commit="$(printf '%s\n' "${candidates}" | awk -v subject="version: ${version}" \
+    'substr($0, index($0, " ") + 1) == subject { print $1 }')"
+
+  case "${commit}" in
+    "")
+      print_error "No commit on '${source}' has the subject 'version: ${version}'."
+      print_hint "Make the version commit with 'git bump', and promote it to '${source}' with 'git integrate', then try again."
+      return 1
+      ;;
+    *"
+"*)
+      print_error "Several commits on '${source}' have the subject 'version: ${version}'."
+      print_hint "A version can only have one version commit. Release another version."
+      return 1
+      ;;
+  esac
+  short_commit="$(git rev-parse --short "${commit}")"
+  return 0
+}
+
+# Check that a trunk is at or behind the version commit and, if it has to
+# move, that it can. Nothing is changed.
+# Usage: _check_trunk "<trunk>" || return 1
+_check_trunk() {
+  check_tip="$(_tip_of "$1")"
+  if [ "${check_tip}" = "${commit}" ]; then
+    return 0
+  fi
+
+  if [ -n "${check_tip}" ] \
+    && ! git merge-base --is-ancestor "${check_tip}" "${commit}"; then
+    print_error "'$1' has already moved past the version commit, ${short_commit}."
+    print_hint "It has commits that the version commit does not, so it could not match the tag."
+    return 1
+  fi
+
+  check_path="$(worktree_of "$1")"
+  if [ -n "${check_path}" ]; then
+    require_clean "${check_path}" || return 1
+    return 0
+  fi
+
+  check_path="$(new_worktree_path "$1")"
+  if [ -e "${check_path}" ]; then
+    print_error "Cannot create a worktree for '$1', because '${check_path}' already exists."
+    print_hint "Move the existing file or directory, then try again."
+    return 1
+  fi
+  return 0
+}
+
+# Set `has_tag`, after checking that any existing tag for the version is an
+# annotated tag on the version commit, and is the same tag as on the remote.
+# Only this one tag is fetched. `git fetch --tags` would fail if any other tag
+# had been moved on the remote.
+_check_tag() {
+  if [ -n "${pipeline_remote}" ]; then
+    if ! remote_tag="$(git ls-remote --tags --refs "${pipeline_remote}" "refs/tags/${tag}")"; then
+      print_error "Failed to list the tags of remote '${pipeline_remote}'."
+      print_hint "Check the remote's URL with 'git remote -v'."
+      return 1
+    fi
+    remote_tag="$(printf '%s\n' "${remote_tag}" | cut -f 1)"
+
+    if [ -n "${remote_tag}" ]; then
+      if ! git show-ref --verify --quiet "refs/tags/${tag}" \
+        && ! git fetch --quiet "${pipeline_remote}" "refs/tags/${tag}:refs/tags/${tag}"; then
+        print_error "Failed to fetch the tag '${tag}' from remote '${pipeline_remote}'."
+        print_hint "Fix the problem reported by Git, then try again."
+        return 1
+      fi
+      if [ "$(git rev-parse "refs/tags/${tag}")" != "${remote_tag}" ]; then
+        print_error "The tag '${tag}' is not the same as the one on '${pipeline_remote}'."
+        print_hint "Find out which is right. Release tags are never moved, so you may need to release another version."
+        return 1
+      fi
+    fi
+  fi
+
+  has_tag=false
+  if ! git show-ref --verify --quiet "refs/tags/${tag}"; then
+    return 0
+  fi
+  if [ "$(git rev-parse -q --verify "refs/tags/${tag}^{commit}" 2>/dev/null || true)" != "${commit}" ]; then
+    print_error "The tag '${tag}' already exists, but not on the version commit, ${short_commit}."
+    print_hint "Release tags are never moved. Release another version."
+    return 1
+  fi
+  if [ "$(git cat-file -t "refs/tags/${tag}")" != tag ]; then
+    print_error "The tag '${tag}' already exists, but is not an annotated tag."
+    print_hint "Release tags are never recreated. Release another version."
+    return 1
+  fi
+  has_tag=true
+  return 0
+}
+
+# Tag the version commit. Sign the tag if Git is configured to sign tags or
+# commits.
+_create_tag() {
+  tag_mode=--annotate
+  for tag_setting in tag.gpgSign commit.gpgSign; do
+    if [ "$(git config --type=bool --get "${tag_setting}" 2>/dev/null || true)" = true ]; then
+      tag_mode=--sign
+    fi
+  done
+
+  if ! git tag "${tag_mode}" --message="Release ${version}" "${tag}" "${commit}" >&2; then
+    print_error "Failed to create the tag '${tag}'."
+    print_hint "No trunk was moved. Fix the problem reported by Git, then try again."
+    return 1
+  fi
+  return 0
+}
+
+# Fast-forward a trunk to the version commit, in its own worktree, creating the
+# trunk if it does not exist. Report it, unless it is already there.
+# Usage: _move_trunk "<trunk>" || return 1
+_move_trunk() {
+  move_tip="$(_tip_of "$1")"
+  if [ "${move_tip}" = "${commit}" ]; then
+    return 0
+  fi
+
+  if [ -z "${move_tip}" ]; then
+    move_verb="Created"
+    move_path="$(new_worktree_path "$1")"
+    move_status=0
+    git worktree add --quiet --no-track -b "$1" "${move_path}" "${commit}" >&2 \
+      || move_status=$?
+  else
+    move_verb="Moved"
+    move_path="$(worktree_of "$1")"
+    move_status=0
+    git -C "${move_path}" merge --quiet --ff-only "${commit}" >&2 || move_status=$?
+  fi
+
+  if [ "${move_status}" -ne 0 ]; then
+    print_error "Failed to move '$1' to the version commit, ${short_commit}."
+    print_hint "The tag '${tag}' is in place. Fix the problem reported by Git, then run 'git release ${version}' again to finish."
+    return 1
+  fi
+
+  move_preposition="to"
+  if [ "${move_verb}" = Created ]; then
+    move_preposition="at"
+  fi
+  printf '%s %s %s %s, in %s.\n' "${move_verb}" "$1" "${move_preposition}" \
+    "${short_commit}" "${move_path}"
+  return 0
+}
+
 main() {
 
   # Parse options. Act on them only once the whole command line has been
-  # read, so their order doesn't matter. --help beats every other option.
+  # read, so their order doesn't matter. --help beats every usage error.
+  version=""
+  pipeline=""
+  has_version=false
+  has_pipeline=false
   help=false
+  usage_error=""
 
   while [ $# -gt 0 ]; do
     case "$1" in
+      --pipeline)
+        if [ "${has_pipeline}" = true ]; then
+          _usage_error "--pipeline can only be given once."
+        fi
+        has_pipeline=true
+        if [ -z "${2:-}" ] || [ "${2#--}" != "$2" ]; then
+          _usage_error "--pipeline requires a value."
+        else
+          pipeline="$2"
+          shift
+        fi
+        ;;
       --no-color)
         disable_color
         ;;
       -h|--help)
         help=true
+        ;;
+      -*)
+        _usage_error "Unknown option '$1'."
+        ;;
+      *)
+        if [ "${has_version}" = true ]; then
+          _usage_error "Unexpected argument '$1'."
+        fi
+        version="$1"
+        has_version=true
         ;;
     esac
     shift
@@ -76,90 +307,111 @@ main() {
     return 0
   fi
 
-  # TODO: DRAFT IMPLEMENTATION
-  #
-  # The spec is docs/usage/git-release.md. The skipped tests in
-  # test/test_git_release.py list the cases to cover.
-  #
-  # Notes for the implementation:
-  #
-  # - Shared code. Take the layout check, pipeline mapping, remote handling,
-  #   worktree lookup, clean-worktree check, and fast-forward from the remote
-  #   from lib/pipeline.sh. bin/git-temp describes each of them. Validate the
-  #   version with the same `semver_parse` that git-bump uses.
-  #
-  # - Option parsing. Copy bin/git-author. Exactly one positional argument,
-  #   the version, is required. `--pipeline` takes a value, and giving it
-  #   twice is a usage error.
-  #
-  # - Version. Strip one leading `v` with "${version#v}". Accept only
-  #   `<n>.<n>.<n>`, with an optional `-<stage>.<n>` suffix, and no leading
-  #   zeros. A version with the suffix is a pre-release.
-  #
-  # - Pipeline. Take `--pipeline` verbatim, or else read it from the current
-  #   branch, falling back to the `default` worktree's branch where `HEAD` is
-  #   detached, as in git-temp.
-  #
-  # - Trunks. The source trunk is "${prefix}test" where it exists, locally or
-  #   on the remote, or else "${prefix}dev". Refuse unless "${prefix}ready"
-  #   exists, locally or on the remote. "${prefix}release" may be missing,
-  #   which means this is the pipeline's first release.
-  #
-  # - Order of checks. Make every check that changes nothing before creating
-  #   a worktree or a tag: usage, layout, pipeline, trunks, the clean check
-  #   on the worktrees that already exist, the fetch, the fast-forwards, the
-  #   version commit, ancestry, and the tag. Fast-forward a branch that has
-  #   no worktree with `git fetch "${remote}" "<branch>:<branch>"`, so that
-  #   validation sees the up-to-date refs before any worktree is created. For
-  #   a pre-release, skip everything to do with ready and release, except
-  #   fetching.
-  #
-  # - Version commit. `--grep` also matches commit bodies, so list the
-  #   candidates, then keep the exact subjects only:
-  #     git log --format='%H %s' -F --grep="version: ${version}" "${source}" |
-  #       awk -v s="version: ${version}" 'substr($0, index($0, " ") + 1) == s'
-  #   Refuse unless exactly one line remains.
-  #
-  # - Ancestry. Refuse unless
-  #   `git merge-base --is-ancestor "${ready}" "${commit}"` succeeds, and the
-  #   same for release, where it exists.
-  #
-  # - Tag. If `refs/tags/v${version}` exists, compare
-  #   `git rev-parse "v${version}^{commit}"` with the commit, and refuse if
-  #   they differ. Also refuse if `git cat-file -t "v${version}"` is not
-  #   `tag`, ie. an existing lightweight tag, because tags are never
-  #   recreated. Otherwise create it with
-  #   `git tag -a "v${version}" -m "Release ${version}" "${commit}"`, using
-  #   `-s` in place of `-a` where
-  #   `git config --type=bool --get tag.gpgSign` or `commit.gpgSign` prints
-  #   `true`.
-  #
-  # - Worktrees. Where ready or release has no worktree, create one with
-  #   `git worktree add --quiet <path> <branch>`, after the local branch
-  #   exists. For a first release, check early that nothing exists at the
-  #   release worktree's path, then create the trunk with
-  #   `git worktree add --quiet --no-track -b "${release}" "${path}" "${ready}"`.
-  #   Never remove, move, or prune a worktree.
-  #
-  # - Fast-forwards. Run
-  #   `git -C "${ready_worktree}" merge --ff-only --quiet "${commit}"`, then
-  #   `git -C "${release_worktree}" merge --ff-only --quiet "${ready}"`. Merge
-  #   the commit's hash, not the tag. Git may make a merge commit for an
-  #   annotated tag outside `refs/tags/`, and the hash sidesteps that
-  #   question.
-  #
-  # - Nothing to do. Return 2 when the tag already points at the commit, and,
-  #   for a full release, ready and release do too. When only the tag is in
-  #   place, finish the job, and return 0.
-  #
-  # - Output. Print the data lines with plain printf. Line 1 is the tag. Then
-  #   print `Tagged <short-hash> (version: <version>).`, one `Moved` or
-  #   `Created` line per trunk, and
-  #   `To publish: git push <remote> <tag> [<ready> <release>]`.
+  if [ "${has_version}" = false ]; then
+    _usage_error "A version is required."
+  fi
 
-  print_error "git-release is not implemented yet."
-  print_hint "See docs/usage/git-release.md for the planned behavior."
-  return 1
+  if [ -n "${usage_error}" ]; then
+    print_error "${usage_error}"
+    print_hint "Try 'git release --help' for more information."
+    return 1
+  fi
+
+  if ! semver_valid "${version#v}"; then
+    print_error "'${version}' is not a semantic version."
+    print_hint "Give a version such as '1.2.0', or '1.3.0-rc.0' for a pre-release."
+    return 1
+  fi
+  version="${version#v}"
+  tag="v${version}"
+
+  pipeline_open || return 1
+
+  # Work from the top of the worktree, because a fast-forward could delete the
+  # current directory.
+  cd "$(git rev-parse --show-toplevel)" || return 1
+
+  # This sets `pipeline_prefix`.
+  pipeline_prefix=""
+  pipeline_select "${pipeline}" || return 1
+  pipeline_fetch || return 1
+  _find_source || return 1
+
+  # A pre-release is for testing, not for production, so it moves no trunk.
+  ready="${pipeline_prefix}ready"
+  release="${pipeline_prefix}release"
+  case "${version}" in
+    *-*)
+      is_pre_release=true
+      ;;
+    *)
+      is_pre_release=false
+      if ! branch_exists "${ready}"; then
+        print_error "There is no release-ready trunk '${ready}'."
+        print_hint "Releases are cut only from a trunk that holds production-grade revisions."
+        return 1
+      fi
+      ;;
+  esac
+
+  # Bring the trunks up to date. This does nothing for a release trunk that
+  # does not exist yet.
+  sync_branch "${source}" || return 1
+  if [ "${is_pre_release}" = false ]; then
+    sync_branch "${ready}" || return 1
+    sync_branch "${release}" || return 1
+  fi
+
+  # Make every check before creating anything.
+  _find_version_commit || return 1
+  if [ "${is_pre_release}" = false ]; then
+    _check_trunk "${ready}" || return 1
+    _check_trunk "${release}" || return 1
+  fi
+  _check_tag || return 1
+
+  if [ "${has_tag}" = true ]; then
+    if [ "${is_pre_release}" = true ] \
+      || { [ "$(_tip_of "${ready}")" = "${commit}" ] \
+        && [ "$(_tip_of "${release}")" = "${commit}" ]; }; then
+      printf '%s\n' "${tag}"
+      print_hint "The release is already in place, at ${short_commit}."
+      return 2
+    fi
+  fi
+
+  # Create any missing worktrees before the tag, because a tag is permanent.
+  # The worktree of a new release trunk is created along with the trunk.
+  if [ "${is_pre_release}" = false ]; then
+    for trunk in "${ready}" "${release}"; do
+      trunk_tip="$(_tip_of "${trunk}")"
+      if [ -n "${trunk_tip}" ] && [ "${trunk_tip}" != "${commit}" ]; then
+        ensure_worktree "${trunk}" >/dev/null || return 1
+      fi
+    done
+  fi
+
+  tagged="Already tagged"
+  if [ "${has_tag}" = false ]; then
+    _create_tag || return 1
+    tagged="Tagged"
+  fi
+
+  # The first line is fixed, so that a script can read it.
+  printf '%s\n' "${tag}"
+  printf '%s %s (version: %s).\n' "${tagged}" "${short_commit}" "${version}"
+
+  publish_refs="${tag}"
+  if [ "${is_pre_release}" = false ]; then
+    _move_trunk "${ready}" || return 1
+    _move_trunk "${release}" || return 1
+    publish_refs="${tag} ${ready} ${release}"
+  fi
+
+  if [ -n "${pipeline_remote}" ]; then
+    printf 'To publish: git push %s %s\n' "${pipeline_remote}" "${publish_refs}"
+  fi
+  return 0
 }
 
 main "$@"

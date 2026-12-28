@@ -142,6 +142,9 @@ GitEx commands:
   git recent [--no-color]
     Show the last 25 commits in the history of HEAD.
 
+  git release <version> [--pipeline <name>] [--no-color]
+    Tag a version commit, and fast-forward the release trunks to it.
+
   git remotes [--no-color]
     List the URLs of all remotes, hiding any passwords or tokens.
 

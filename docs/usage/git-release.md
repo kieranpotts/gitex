@@ -1,10 +1,5 @@
 # `git release`
 
-> [!NOTE]
-> This page describes planned behavior. `git release --help` and `-h` show
-> usage instructions. Without a help flag, the command reports an error
-> and exits with status `1`.
-
 Tag the version commit and fast-forward the release-ready and release trunks to that commit, each in its own worktree.
 
 After a release, the tag `v<version>`, the `[<pipeline>/]ready` trunk, and the `[<pipeline>/]release` trunk all point at the same commit: the one whose subject is `version: <version>`. [`git bump`](./git-bump.md) makes that commit.
@@ -59,34 +54,34 @@ Options:
 
 Unless `--pipeline` is given, the pipeline is read from the branch checked out in the current worktree: `latest/dev` gives `latest`, `v1/temp/42-fix-auth` gives `v1`, and `dev` gives the unnamed pipeline. Where the current worktree's `HEAD` is detached, the branch checked out in the `default` worktree is used instead.
 
-The command fetches branches and tags from the `origin` remote, or from the remote named by [`GITEX_DEFAULT_REMOTE_NAME`](../configuration.md#gitex_default_remote_name). If the repository has no such remote, the command warns, skips the fetch, and works from local refs.
+The command fetches the branches, and the tag for this version if it exists, from the `origin` remote, or from the remote named by [`GITEX_DEFAULT_REMOTE_NAME`](../configuration.md#gitex_default_remote_name). If the repository has no such remote, the command warns, skips the fetch, and works from local refs.
 
-The current worktree is never touched, so it may be dirty.
+The current worktree may be dirty, unless it has a trunk checked out that has to move.
 
-The command stops, and changes nothing, in any of these cases:
+The command stops in any of these cases. Nothing is changed, except that the trunks may have been fast-forwarded to their copies on the remote.
 
-- The repository is not laid out as described above.
+- The repository is not laid out as described above, or the command is run from outside a worktree, eg. from the directory that holds `.bare`.
 - The version is missing, or is not a semantic version.
 - The pipeline cannot be determined, eg. the current branch is `main`, and `--pipeline` is not given.
-- The pipeline has no `ready` trunk. Releases are cut only from a trunk that holds production-grade revisions.
-- The worktree of `ready` or `release` has uncommitted changes, or a merge in progress.
+- The pipeline has no `ready` trunk, unless the version is a pre-release. Releases are cut only from a trunk that holds production-grade revisions.
+- A trunk has to move, and its worktree has uncommitted changes, or a merge or another operation in progress.
 - A local trunk has diverged from its copy on the remote.
 - No commit on the source trunk has the subject `version: <version>`, or several do. The version commit has not been promoted that far yet, or was never made.
 - `ready` or `release` has already moved past the version commit, so the release trunk could no longer match the tag.
-- The tag already exists, on some other commit.
+- The tag already exists, on some other commit, or as a lightweight tag, or it differs from the tag of the same name on the remote.
 - A worktree cannot be created, eg. because the directory already exists.
 
 ## Output
 
 The first line of stdout is the tag, eg. `v1.2.0`, so that a script can read it.
 
-It is followed by the tagged commit, the worktrees moved or created, and the command to publish the release. Warnings and errors go to stderr.
+It is followed by the tagged commit, the worktrees moved or created, and the command to publish the release, if there is a remote. When there is nothing to do, only the tag is printed. Warnings and errors go to stderr.
 
 ## Exit status
 
 - `0`: The release was cut, or an interrupted release was finished.
-- `1`: An error, or a refusal for one of the reasons listed above.
-- `2`: Nothing to do. The tag already points at the version commit, and so do `ready` and `release`.
+- `1`: An error, or a refusal for one of the reasons listed above. If the tag was created, but a trunk could not be moved, run the command again to finish.
+- `2`: Nothing to do. The tag already points at the version commit, and so do `ready` and `release`, unless the version is a pre-release.
 
 ## Examples
 
@@ -125,8 +120,8 @@ The version commit has not reached the source trunk yet:
 
 ```
 $ git release 1.3.0
-error: No commit on latest/test has the subject "version: 1.3.0".
-Promote the version commit to latest/test with git integrate, then run git release again.
+error: No commit on 'latest/test' has the subject 'version: 1.3.0'.
+Make the version commit with 'git bump', and promote it to 'latest/test' with 'git integrate', then try again.
 ```
 
 ## See also

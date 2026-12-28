@@ -36,7 +36,8 @@ potentially destructive and may rewrite commit history.
 
 - **`lib/`** — Shared shell components sourced by `bin/` scripts: `print.sh`
   for messaging helpers; `ansi-codes.sh` for color variables; `log.sh` for the
-  log commands; `pipeline.sh` for the pipeline workflow commands.
+  log commands; `pipeline.sh` for the pipeline workflow commands; `semver.sh` for
+  semantic versions.
 
 - **`docs/`** — Markdown documentation, including per-command usage docs
   (`docs/usage/git-<name>.md`) and developer-facing docs for setup, testing,
