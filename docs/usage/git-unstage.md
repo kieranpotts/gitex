@@ -44,7 +44,8 @@ outside a Git repository, in a bare repository, or inside a `.git` directory.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -85,9 +86,14 @@ Resolve the conflicts first, or abort the operation that caused them, eg. with '
 
 ## See also
 
-- [`git track`](./git-track.md): Start tracking new files, by staging them in the index.
-- [`git untrack`](./git-untrack.md): Stop tracking files, by removing them from the index while keeping them in the working tree.
-- [`git discard`](./git-discard.md): Discard the working changes to one or more files.
-- [`git staged`](./git-staged.md): List the files with changes staged for committing.
-- [`git working`](./git-working.md): List the files with unstaged changes in the working tree.
+- [`git track`](./git-track.md): Start tracking new files, by staging them in
+  the index.
+- [`git untrack`](./git-untrack.md): Stop tracking files, by removing them from
+  the index while keeping them in the working tree.
+- [`git discard`](./git-discard.md): Discard the working changes to one or more
+  files.
+- [`git staged`](./git-staged.md): List the files with changes staged for
+  committing.
+- [`git working`](./git-working.md): List the files with unstaged changes in the
+  working tree.
 - [git-reset](https://git-scm.com/docs/git-reset)

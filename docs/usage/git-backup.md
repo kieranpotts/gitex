@@ -35,7 +35,8 @@ local branch explicitly, for example `git backup main`.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -72,6 +73,8 @@ $ git reset --hard backup/feature/login
 ## See also
 
 - [`git branch`](https://git-scm.com/docs/git-branch)
-- [`git branches`](./git-branches.md): List all the local branches, by order of last commit.
-- [`git delete`](./git-delete.md): Delete a local branch, but only if its changes have been merged elsewhere.
+- [`git branches`](./git-branches.md): List all the local branches, by order of
+  last commit.
+- [`git delete`](./git-delete.md): Delete a local branch, but only if its
+  changes have been merged elsewhere.
 - [`git current`](./git-current.md): Show the name of the current branch.

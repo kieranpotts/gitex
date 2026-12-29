@@ -22,9 +22,9 @@ If that fails, stop, and ask the user to run `./run/install`.
 
 - `./run/check` runs three stages in order, and stops at the first failure.
 
-  1. ShellCheck on `bin/*` and `lib/*`, at style severity.
-  2. Ruff lint on `test/`.
-  3. pytest on `test/`, verbose.
+  1.  ShellCheck on `bin/*` and `lib/*`, at style severity.
+  2.  Ruff lint on `test/`.
+  3.  pytest on `test/`, verbose.
 
 For a quicker loop while working on one script or test file, run the matching
 stage directly, then finish with a full `./run/check`.

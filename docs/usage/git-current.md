@@ -61,7 +61,10 @@ Run 'git status' to see what is checked out instead.
 
 ## See also
 
-- [`git upstream`](./git-upstream.md): Show the name of the upstream branch that is tracked by the current branch.
-- [`git default`](./git-default.md): Show the name of the default branch, as configured in the "origin" repo.
-- [`git branches`](./git-branches.md): List all the local branches, by order of last commit.
+- [`git upstream`](./git-upstream.md): Show the name of the upstream branch that
+  is tracked by the current branch.
+- [`git default`](./git-default.md): Show the name of the default branch, as
+  configured in the "origin" repo.
+- [`git branches`](./git-branches.md): List all the local branches, by order of
+  last commit.
 - [git-symbolic-ref](https://git-scm.com/docs/git-symbolic-ref)

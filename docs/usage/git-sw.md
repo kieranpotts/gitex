@@ -43,6 +43,8 @@ $ git sw --detach a1b2c3d
 
 ## See also
 
-- [git-checkout](https://git-scm.com/docs/git-checkout): Legacy command with broader functionality.
-- [git-restore](https://git-scm.com/docs/git-restore): Modern alternative for restoring files.
+- [git-checkout](https://git-scm.com/docs/git-checkout): Legacy command with
+  broader functionality.
+- [git-restore](https://git-scm.com/docs/git-restore): Modern alternative for
+  restoring files.
 - [`git co`](./git-co.md): GitEx shortcut for `git checkout`.

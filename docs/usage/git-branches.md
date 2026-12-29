@@ -48,7 +48,9 @@ $ git branches
 
 ## See also
 
-- [`git tracking`](./git-tracking.md): Same as `git branches` but also shows the names of the tracked upstream branches.
+- [`git tracking`](./git-tracking.md): Same as `git branches` but also shows the
+  names of the tracked upstream branches.
 - [`git current`](./git-current.md): Show the name of the current branch.
-- [`git fell`](./git-fell.md): Delete all the local branches that have already been merged into the default branch or the specified branch.
+- [`git fell`](./git-fell.md): Delete all the local branches that have already
+  been merged into the default branch or the specified branch.
 - [git-for-each-ref](https://git-scm.com/docs/git-for-each-ref)

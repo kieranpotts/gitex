@@ -2,9 +2,12 @@
 
 Show GitEx usage instructions, the installed version, or a list of commands.
 
-This is the main help command for GitEx. It provides quick access to version information, lists currently implemented GitEx commands with descriptions, and shows usage instructions.
+This is the main help command for GitEx. It provides quick access to version
+information, lists currently implemented GitEx commands with descriptions, and
+shows usage instructions.
 
-This command does not require a Git repository to run. You can use `gitex --version` or `gitex --commands` from any directory.
+This command does not require a Git repository to run. You can use
+`gitex --version` or `gitex --commands` from any directory.
 
 ## Usage
 
@@ -14,8 +17,8 @@ $ gitex [--version|-v] [--commands|-c] [--help|-h] [--no-color]
 
 ### Options
 
-`--version, -v`::
-  Display the currently installed GitEx version number (read from `pyproject.toml`).
+`--version, -v`:: Display the currently installed GitEx version number (read
+from `pyproject.toml`).
 
 `--commands, -c`::
   List the implemented GitEx commands with brief descriptions.
@@ -23,10 +26,11 @@ $ gitex [--version|-v] [--commands|-c] [--help|-h] [--no-color]
 `--help, -h`::
   Show usage instructions for the `gitex` command.
 
-`--no-color`::
-  Disable colored output. See [Colored output](../configuration.md#colored-output).
+`--no-color`:: Disable colored output. See
+[Colored output](../configuration.md#colored-output).
 
-Options may be given in any order. `--help` takes precedence over every other option, and `--version` over every option other than `--help`.
+Options may be given in any order. `--help` takes precedence over every other
+option, and `--version` over every option other than `--help`.
 
 ## Examples
 
@@ -73,4 +77,5 @@ Examples:
   $ git -h
 ```
 
-Help information is also returned when the `gitex` command is run without any arguments.
+Help information is also returned when the `gitex` command is run without any
+arguments.

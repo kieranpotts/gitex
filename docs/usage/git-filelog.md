@@ -17,7 +17,8 @@ Supply one literal path relative to the current directory, or omit it to be
 prompted. Use `--` before a path that starts with a dash. An empty path or
 an empty response is an error. The current branch must have a commit.
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 ## Examples
 
@@ -38,4 +39,5 @@ $ git filelog --no-color -- "-draft notes"
 ## See also
 
 - [`git history`](./git-history.md) shows the full history of `HEAD`.
-- [`git changes`](./git-changes.md) summarizes uncommitted changes or a single commit.
+- [`git changes`](./git-changes.md) summarizes uncommitted changes or a single
+  commit.

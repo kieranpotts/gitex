@@ -34,7 +34,8 @@ Git repository, in a bare repository, or inside a `.git` directory.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 The output is colored by the same rules as the messages that GitEx prints,
 whatever the `color.ui` and `color.diff` settings in your Git configuration.
@@ -69,8 +70,12 @@ $ git working
 
 ## See also
 
-- [`git staged`](./git-staged.md): List the files with changes staged for committing.
+- [`git staged`](./git-staged.md): List the files with changes staged for
+  committing.
 - [`git state`](./git-state.md): Concise view of `git status`.
-- [`git changes`](./git-changes.md): Show the changes introduced in a specified commit, or introduced to the working tree plus staging index since the last commit.
-- [`git discard`](./git-discard.md): Discard working changes to one or more files.
+- [`git changes`](./git-changes.md): Show the changes introduced in a specified
+  commit, or introduced to the working tree plus staging index since the last
+  commit.
+- [`git discard`](./git-discard.md): Discard working changes to one or more
+  files.
 - [git-diff](https://git-scm.com/docs/git-diff)

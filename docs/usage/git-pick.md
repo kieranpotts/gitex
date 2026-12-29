@@ -48,8 +48,10 @@ that you started with `git cherry-pick`.
 
 Options:
 
-- `--no-color`: Disable colored output. It is not forwarded to `git cherry-pick`. See [Colored output](../configuration.md#colored-output).
-- `--help`, `-h`: Show usage instructions. It is not forwarded to `git cherry-pick`.
+- `--no-color`: Disable colored output. It is not forwarded to
+  `git cherry-pick`. See [Colored output](../configuration.md#colored-output).
+- `--help`, `-h`: Show usage instructions. It is not forwarded to
+  `git cherry-pick`.
 
 ## Examples
 
@@ -99,7 +101,10 @@ Nothing to pick. The changes in commit a1b2c3d are already in 'main'.
 
 ## See also
 
-- [`git ff`](./git-ff.md): Fast-forward the current branch to the default branch or the specified branch.
-- [`git squash`](./git-squash.md): Squash-merge a branch into the current branch, staging its changes to be committed as one commit.
-- [`git backup`](./git-backup.md): Create a backup of the current branch or another specified branch.
+- [`git ff`](./git-ff.md): Fast-forward the current branch to the default branch
+  or the specified branch.
+- [`git squash`](./git-squash.md): Squash-merge a branch into the current
+  branch, staging its changes to be committed as one commit.
+- [`git backup`](./git-backup.md): Create a backup of the current branch or
+  another specified branch.
 - [git-cherry-pick](https://git-scm.com/docs/git-cherry-pick)

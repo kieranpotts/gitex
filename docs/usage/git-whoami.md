@@ -15,7 +15,8 @@ $ git whoami [--no-color]
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 ## Examples
 
@@ -52,7 +53,8 @@ $ git config user.email "your.email@example.com"
 
 ### Local vs global configuration
 
-Local repository configuration overrides global settings. To check which configuration is being used:
+Local repository configuration overrides global settings. To check which
+configuration is being used:
 
 ```
 $ git config --global user.name
@@ -66,7 +68,8 @@ name:  Bob Jones
 email: alice@example.com
 ```
 
-In this example, the `user.name` configured for the local repository (Bob Jones) takes precedence over the global configuration (Alice Smith).
+In this example, the `user.name` configured for the local repository (Bob Jones)
+takes precedence over the global configuration (Alice Smith).
 
 ## See also
 

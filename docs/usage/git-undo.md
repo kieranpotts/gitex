@@ -61,7 +61,8 @@ Git's own error message is shown above the command's error.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -124,10 +125,15 @@ Aborted. Nothing was changed.
 
 ## See also
 
-- [`git discard`](./git-discard.md): Discard the working changes to one or more files, permanently, keeping staged changes and untracked files.
-- [`git unstage`](./git-unstage.md): Remove all changes from the staging index, keeping them in the working tree.
-- [`git uncommit`](./git-uncommit.md): Undo the last commit but keep the changes.
-- [`git wip`](./git-wip.md): Save work-in-progress in a WIP commit, to resume later, instead of undoing it.
-- [`git state`](./git-state.md): Show a concise view of the working tree's status.
+- [`git discard`](./git-discard.md): Discard the working changes to one or more
+  files, permanently, keeping staged changes and untracked files.
+- [`git unstage`](./git-unstage.md): Remove all changes from the staging index,
+  keeping them in the working tree.
+- [`git uncommit`](./git-uncommit.md): Undo the last commit but keep the
+  changes.
+- [`git wip`](./git-wip.md): Save work-in-progress in a WIP commit, to resume
+  later, instead of undoing it.
+- [`git state`](./git-state.md): Show a concise view of the working tree's
+  status.
 - [git-reset](https://git-scm.com/docs/git-reset)
 - [git-reflog](https://git-scm.com/docs/git-reflog)

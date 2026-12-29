@@ -16,7 +16,8 @@ $ git stashed [--no-color]
 Run the command inside a Git repository. Outside a repository, the command
 reports an error and prints no count.
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 The count is always plain text. The color settings apply to error messages
 and hints.

@@ -15,7 +15,8 @@ $ git graph [--no-color]
 
 Run the command in a Git repository. An empty repository produces no output.
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 ## Examples
 
@@ -32,4 +33,5 @@ $ git graph
 ## See also
 
 - [`git history`](./git-history.md) shows the full history of `HEAD`.
-- [`git fetched`](./git-fetched.md) shows incoming commits from the latest fetch.
+- [`git fetched`](./git-fetched.md) shows incoming commits from the latest
+  fetch.

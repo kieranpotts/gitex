@@ -34,7 +34,8 @@ The operation fails if it is not run inside a Git repository.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 The dates are colored by the same rules as the messages that GitEx prints,
 whatever the `color.ui` setting in your Git configuration.
@@ -56,7 +57,10 @@ $ git versions
 ## See also
 
 - [`git tags`](./git-tags.md): List all tags, sorted by commit date.
-- [`git bump`](./git-bump.md): Work out the next semantic version, and make the version commit.
-- [`git release`](./git-release.md): Tag the version commit, and promote it to the release trunks.
-- [`git download`](./git-download.md): Download and prune local objects, tags, and branches to match all remotes.
+- [`git bump`](./git-bump.md): Work out the next semantic version, and make the
+  version commit.
+- [`git release`](./git-release.md): Tag the version commit, and promote it to
+  the release trunks.
+- [`git download`](./git-download.md): Download and prune local objects, tags,
+  and branches to match all remotes.
 - [git-for-each-ref](https://git-scm.com/docs/git-for-each-ref)

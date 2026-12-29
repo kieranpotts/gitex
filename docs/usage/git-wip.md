@@ -52,7 +52,8 @@ repository, in a bare repository, or inside a `.git` directory.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -101,8 +102,11 @@ There's nothing to save. The working tree is clean.
 
 ## See also
 
-- [`git resume`](./git-resume.md): Resume the work-in-progress saved by `git wip`, undoing the WIP commit.
-- [`git cm`](./git-cm.md): Commit the staged changes, or stage and commit all changes.
+- [`git resume`](./git-resume.md): Resume the work-in-progress saved by
+  `git wip`, undoing the WIP commit.
+- [`git cm`](./git-cm.md): Commit the staged changes, or stage and commit all
+  changes.
 - [`git amend`](./git-amend.md): Amend the last commit with new changes.
-- [`git uncommit`](./git-uncommit.md): Undo the last commit but keep the changes.
+- [`git uncommit`](./git-uncommit.md): Undo the last commit but keep the
+  changes.
 - [git-commit](https://git-scm.com/docs/git-commit)

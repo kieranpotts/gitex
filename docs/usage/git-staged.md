@@ -38,7 +38,8 @@ Git repository, in a bare repository, or inside a `.git` directory.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 The output is colored by the same rules as the messages that GitEx prints,
 whatever the `color.ui` and `color.diff` settings in your Git configuration.
@@ -76,8 +77,12 @@ $ git staged
 
 ## See also
 
-- [`git working`](./git-working.md): List the files with unstaged changes in the working tree.
+- [`git working`](./git-working.md): List the files with unstaged changes in the
+  working tree.
 - [`git state`](./git-state.md): Concise view of `git status`.
-- [`git changes`](./git-changes.md): Show the changes introduced in a specified commit, or introduced to the working tree plus staging index since the last commit.
-- [`git unstage`](./git-unstage.md): Remove all changes from the staging index, keeping them in the working tree.
+- [`git changes`](./git-changes.md): Show the changes introduced in a specified
+  commit, or introduced to the working tree plus staging index since the last
+  commit.
+- [`git unstage`](./git-unstage.md): Remove all changes from the staging index,
+  keeping them in the working tree.
 - [git-diff](https://git-scm.com/docs/git-diff)

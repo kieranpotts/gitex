@@ -15,7 +15,8 @@ $ git recent [--no-color]
 
 Run the command in a repository where `HEAD` points to a commit.
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 ## Examples
 

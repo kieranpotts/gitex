@@ -67,7 +67,8 @@ or if a merge, rebase, cherry-pick, revert, or bisect is in progress.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -113,9 +114,13 @@ success: Rebased 'zulu' onto 'main' (1b4e955..866f4a1, 1 commit).
 
 ## See also
 
-- [`git down`](./git-down.md): Pull upstream commits into the current branch, rebasing local commits.
-- [`git push-all`](./git-push-all.md): Push the new commits of all local branches to their upstream branches.
-- [`git ff`](./git-ff.md): Fast-forward the current branch to the default branch, or to the specified branch.
+- [`git down`](./git-down.md): Pull upstream commits into the current branch,
+  rebasing local commits.
+- [`git push-all`](./git-push-all.md): Push the new commits of all local
+  branches to their upstream branches.
+- [`git ff`](./git-ff.md): Fast-forward the current branch to the default
+  branch, or to the specified branch.
 - [`git default`](./git-default.md): Show the name of the default branch.
-- [`git up`](./git-up.md): Push the new commits of the current branch, or force-push rewritten commits with `--force`.
+- [`git up`](./git-up.md): Push the new commits of the current branch, or
+  force-push rewritten commits with `--force`.
 - [git-rebase](https://git-scm.com/docs/git-rebase)

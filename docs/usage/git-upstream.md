@@ -41,7 +41,8 @@ is non-zero, so a script can tell that there is no upstream branch.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 The upstream name itself is never colored. The option applies only to the
 error and warning messages.
@@ -85,6 +86,8 @@ Push the branch again, or stop tracking it with 'git branch --unset-upstream'.
 ## See also
 
 - [`git current`](./git-current.md): Show the name of the current branch.
-- [`git default`](./git-default.md): Show the name of the default branch, as configured in the "origin" repo.
-- [`git tracking`](./git-tracking.md): Same as `git branches` but also shows the names of the tracked upstream branches.
+- [`git default`](./git-default.md): Show the name of the default branch, as
+  configured in the "origin" repo.
+- [`git tracking`](./git-tracking.md): Same as `git branches` but also shows the
+  names of the tracked upstream branches.
 - [git-rev-parse](https://git-scm.com/docs/git-rev-parse)

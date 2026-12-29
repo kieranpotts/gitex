@@ -42,7 +42,8 @@ fails, for example when a `pre-commit` hook rejects it.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -99,9 +100,12 @@ There's nothing to commit. The working tree is clean.
 
 ## See also
 
-- [`git wip`](./git-wip.md): Save work-in-progress, as a commit that can be resumed later.
+- [`git wip`](./git-wip.md): Save work-in-progress, as a commit that can be
+  resumed later.
 - [`git amend`](./git-amend.md): Amend the last commit with new changes.
-- [`git uncommit`](./git-uncommit.md): Undo the last commit but keep the changes.
+- [`git uncommit`](./git-uncommit.md): Undo the last commit but keep the
+  changes.
 - [`git state`](./git-state.md): Concise view of `git status`.
-- [`git staged`](./git-staged.md): List the files with changes staged for committing.
+- [`git staged`](./git-staged.md): List the files with changes staged for
+  committing.
 - [git-commit](https://git-scm.com/docs/git-commit)

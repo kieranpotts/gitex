@@ -66,8 +66,10 @@ The `--force` option needs Git 2.30 or later.
 
 Options:
 
-- `--force`: Overwrite the upstream branch, removing commits that are not in the current branch, as long as the current branch once had them.
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--force`: Overwrite the upstream branch, removing commits that are not in the
+  current branch, as long as the current branch once had them.
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -130,10 +132,15 @@ Someone else may have pushed them. Run 'git pull --rebase' to keep them, then tr
 
 ## See also
 
-- [`git down`](./git-down.md): Pull the latest commits down from the upstream branch, the mirror of `git up`.
-- [`git sync`](./git-sync.md): Sync the current branch with its upstream branch, pulling and then pushing.
-- [`git push-all`](./git-push-all.md): Push the new commits of all local branches to their upstream branches on a remote.
-- [`git br`](./git-br.md): Create a new branch, switch to it, and push it with tracking established.
-- [`git tracking`](./git-tracking.md): List all local branches, with the upstream branches they track.
+- [`git down`](./git-down.md): Pull the latest commits down from the upstream
+  branch, the mirror of `git up`.
+- [`git sync`](./git-sync.md): Sync the current branch with its upstream branch,
+  pulling and then pushing.
+- [`git push-all`](./git-push-all.md): Push the new commits of all local
+  branches to their upstream branches on a remote.
+- [`git br`](./git-br.md): Create a new branch, switch to it, and push it with
+  tracking established.
+- [`git tracking`](./git-tracking.md): List all local branches, with the
+  upstream branches they track.
 - [git-push `--force-with-lease`](https://git-scm.com/docs/git-push#Documentation/git-push.txt---force-with-leaseltrefnamegt)
 - [git-push `--force-if-includes`](https://git-scm.com/docs/git-push#Documentation/git-push.txt---force-if-includes)

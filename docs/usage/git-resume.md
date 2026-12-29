@@ -48,7 +48,8 @@ outside a Git repository, in a bare repository, or inside a `.git` directory.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -88,7 +89,10 @@ Unstage them with 'git reset', or add them to the WIP commit with 'git wip', the
 
 ## See also
 
-- [`git wip`](./git-wip.md): Save work-in-progress, as a WIP commit of all changes, to resume later.
-- [`git uncommit`](./git-uncommit.md): Undo the last commit but keep the changes.
-- [`git state`](./git-state.md): Show a concise view of the working tree's status.
+- [`git wip`](./git-wip.md): Save work-in-progress, as a WIP commit of all
+  changes, to resume later.
+- [`git uncommit`](./git-uncommit.md): Undo the last commit but keep the
+  changes.
+- [`git state`](./git-state.md): Show a concise view of the working tree's
+  status.
 - [git-reset](https://git-scm.com/docs/git-reset)

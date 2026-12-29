@@ -21,7 +21,8 @@ $ git fetched [--no-color]
 Run `git fetch` first. A missing or empty `FETCH_HEAD` is an error. If all
 the fetched commits are already in your history, the command prints nothing.
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 ## Examples
 

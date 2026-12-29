@@ -20,7 +20,8 @@ $ git configure [--no-color]
 Git selects the editor using `GIT_EDITOR`, `core.editor`, `VISUAL`, or
 `EDITOR`, in that order, before falling back to its default editor.
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 The option applies to GitEx messages. The editor controls its own colors.
 

@@ -52,7 +52,8 @@ repository, in a bare repository, or inside a `.git` directory.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -102,9 +103,12 @@ Only tracked files can be ignored. Use a .gitignore file to ignore untracked fil
 
 ## See also
 
-- [`git unignore`](./git-unignore.md): Stop ignoring local changes to tracked files, by clearing their "assume unchanged" mark.
-- [`git ignored`](./git-ignored.md): List the tracked files whose local changes are ignored.
-- [`git untrack`](./git-untrack.md): Stop tracking files, by removing them from the index while keeping them in the working tree.
+- [`git unignore`](./git-unignore.md): Stop ignoring local changes to tracked
+  files, by clearing their "assume unchanged" mark.
+- [`git ignored`](./git-ignored.md): List the tracked files whose local changes
+  are ignored.
+- [`git untrack`](./git-untrack.md): Stop tracking files, by removing them from
+  the index while keeping them in the working tree.
 - [`git state`](./git-state.md): Concise view of `git status`.
 - [git-update-index](https://git-scm.com/docs/git-update-index#_using_assume_unchanged_bit)
 - [gitignore](https://git-scm.com/docs/gitignore)

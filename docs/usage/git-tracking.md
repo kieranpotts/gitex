@@ -60,7 +60,10 @@ deleted, `fix/typo` has no upstream, and `experiment` tracks the local
 
 ## See also
 
-- [`git branches`](./git-branches.md): List all the local branches, by order of last commit.
-- [`git upstream`](./git-upstream.md): Show the name of the upstream branch that is tracked by the current branch.
-- [`git fell`](./git-fell.md): Delete all the local branches that have already been merged into the default branch or the specified branch.
+- [`git branches`](./git-branches.md): List all the local branches, by order of
+  last commit.
+- [`git upstream`](./git-upstream.md): Show the name of the upstream branch that
+  is tracked by the current branch.
+- [`git fell`](./git-fell.md): Delete all the local branches that have already
+  been merged into the default branch or the specified branch.
 - [git-for-each-ref](https://git-scm.com/docs/git-for-each-ref)

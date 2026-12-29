@@ -40,7 +40,8 @@ commits yet, or if a merge, rebase, cherry-pick, or revert is in progress.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -86,8 +87,11 @@ Nothing to fast-forward. Branch 'main' already contains 'feature/login'.
 
 ## See also
 
-- [`git squash`](./git-squash.md): Squash-merge a branch into the current branch, staging its changes to be committed as one commit.
-- [`git pick`](./git-pick.md): Shortcut for `git cherry-pick`. Pick one or more commits onto the current branch.
+- [`git squash`](./git-squash.md): Squash-merge a branch into the current
+  branch, staging its changes to be committed as one commit.
+- [`git pick`](./git-pick.md): Shortcut for `git cherry-pick`. Pick one or more
+  commits onto the current branch.
 - [`git default`](./git-default.md): Show the name of the default branch.
-- [`git backup`](./git-backup.md): Create a backup of the current branch or another specified branch.
+- [`git backup`](./git-backup.md): Create a backup of the current branch or
+  another specified branch.
 - [git-merge `--ff-only`](https://git-scm.com/docs/git-merge#Documentation/git-merge.txt---ff-only)

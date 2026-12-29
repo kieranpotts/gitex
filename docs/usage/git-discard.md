@@ -51,7 +51,8 @@ decline the confirmation.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -110,8 +111,11 @@ Untracked files are never discarded. Delete them yourself if they are not wanted
 
 ## See also
 
-- [`git unstage`](./git-unstage.md): Remove changes from the staging index, keeping them in the working tree.
-- [`git undo`](./git-undo.md): Discard all staged and working changes, keeping a save-point commit from which they can be restored.
-- [`git working`](./git-working.md): List the files with unstaged changes in the working tree.
+- [`git unstage`](./git-unstage.md): Remove changes from the staging index,
+  keeping them in the working tree.
+- [`git undo`](./git-undo.md): Discard all staged and working changes, keeping a
+  save-point commit from which they can be restored.
+- [`git working`](./git-working.md): List the files with unstaged changes in the
+  working tree.
 - [`git state`](./git-state.md): Concise view of `git status`.
 - [git-checkout](https://git-scm.com/docs/git-checkout)

@@ -14,7 +14,8 @@ $ git contrib [--no-color]
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 ## Examples
 
@@ -28,4 +29,5 @@ $ git contrib
 ## See also
 
 - [`git author`](./git-author.md): Change the author of a commit.
-- [`git whoami`](./git-whoami.md): Display your currently configured Git user identity.
+- [`git whoami`](./git-whoami.md): Display your currently configured Git user
+  identity.

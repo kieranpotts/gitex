@@ -48,7 +48,8 @@ progress.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -92,8 +93,12 @@ Nothing to squash. Branch 'main' already contains 'feature/login'.
 
 ## See also
 
-- [`git ff`](./git-ff.md): Fast-forward the current branch to the default branch or the specified branch.
-- [`git pick`](./git-pick.md): Shortcut for `git cherry-pick`. Pick one or more commits onto the current branch.
-- [`git backup`](./git-backup.md): Create a backup of the current branch or another specified branch.
-- [`git delete`](./git-delete.md): Delete a local branch. A squashed branch does not count as merged, so you are asked to confirm.
+- [`git ff`](./git-ff.md): Fast-forward the current branch to the default branch
+  or the specified branch.
+- [`git pick`](./git-pick.md): Shortcut for `git cherry-pick`. Pick one or more
+  commits onto the current branch.
+- [`git backup`](./git-backup.md): Create a backup of the current branch or
+  another specified branch.
+- [`git delete`](./git-delete.md): Delete a local branch. A squashed branch does
+  not count as merged, so you are asked to confirm.
 - [git-merge `--squash`](https://git-scm.com/docs/git-merge#Documentation/git-merge.txt---squash)

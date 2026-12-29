@@ -63,7 +63,8 @@ the fetch fails. It also fails outside a Git working tree.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -108,7 +109,11 @@ success: Pushed 1 commit from 'main' to 'origin/main' (18feab5..866f4a1).
 
 ## See also
 
-- [`git up`](./git-up.md): Push the new commits of the current branch to its upstream branch, or to a new branch of the same name, which is then tracked.
-- [`git sync`](./git-sync.md): Sync the current branch with its upstream branch, pulling and then pushing.
-- [`git tracking`](./git-tracking.md): List all local branches, with the upstream branches they track.
-- [`git fell`](./git-fell.md): Delete all local branches merged into the default or given branch.
+- [`git up`](./git-up.md): Push the new commits of the current branch to its
+  upstream branch, or to a new branch of the same name, which is then tracked.
+- [`git sync`](./git-sync.md): Sync the current branch with its upstream branch,
+  pulling and then pushing.
+- [`git tracking`](./git-tracking.md): List all local branches, with the
+  upstream branches they track.
+- [`git fell`](./git-fell.md): Delete all local branches merged into the default
+  or given branch.

@@ -56,5 +56,7 @@ $ git co HEAD -- "release notes.txt"
 
 ## See also
 
-- [git-switch](https://git-scm.com/docs/git-switch): Modern alternative for switching branches.
-- [git-restore](https://git-scm.com/docs/git-restore): Modern alternative for restoring files.
+- [git-switch](https://git-scm.com/docs/git-switch): Modern alternative for
+  switching branches.
+- [git-restore](https://git-scm.com/docs/git-restore): Modern alternative for
+  restoring files.

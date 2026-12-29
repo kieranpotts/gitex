@@ -65,7 +65,8 @@ revert is in progress.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -121,7 +122,10 @@ Nothing was changed or pushed. To resolve the conflicts by hand, run 'git pull -
 
 ## See also
 
-- [`git down`](./git-down.md): Pull the latest commits down from the upstream branch, the first half of `git sync`.
-- [`git up`](./git-up.md): Push new commits up to the tracked upstream branch, the second half of `git sync`.
-- [`git tracking`](./git-tracking.md): List all local branches, with the upstream branches they track.
+- [`git down`](./git-down.md): Pull the latest commits down from the upstream
+  branch, the first half of `git sync`.
+- [`git up`](./git-up.md): Push new commits up to the tracked upstream branch,
+  the second half of `git sync`.
+- [`git tracking`](./git-tracking.md): List all local branches, with the
+  upstream branches they track.
 - [git-pull `--rebase`](https://git-scm.com/docs/git-pull#Documentation/git-pull.txt---rebasefalsetruemergesinteractive)

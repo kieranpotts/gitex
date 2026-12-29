@@ -55,7 +55,8 @@ Git repository, in a bare repository, or inside a `.git` directory.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 The output is colored by the same rules as the messages that GitEx prints,
 whatever the `color.ui` and `color.status` settings in your Git configuration.
@@ -84,7 +85,10 @@ $ git state
 
 ## See also
 
-- [`git staged`](./git-staged.md): List files with changes staged for committing.
-- [`git working`](./git-working.md): List all changed files in the working directory.
-- [`git tracking`](./git-tracking.md): Same as `git branches` but also shows the names of the tracked upstream branches.
+- [`git staged`](./git-staged.md): List files with changes staged for
+  committing.
+- [`git working`](./git-working.md): List all changed files in the working
+  directory.
+- [`git tracking`](./git-tracking.md): Same as `git branches` but also shows the
+  names of the tracked upstream branches.
 - [git-status](https://git-scm.com/docs/git-status)

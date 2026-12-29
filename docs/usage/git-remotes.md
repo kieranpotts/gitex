@@ -28,7 +28,8 @@ nothing is listed.
 output before sharing it. Tokens in URL paths or query strings remain visible.
 
 - In any URL with a scheme, such as `https://` or `ssh://`, a password is
-  hidden, and the user name is kept, eg. `https://user:***@example.com/repo.git`.
+  hidden, and the user name is kept, eg.
+  `https://user:***@example.com/repo.git`.
 
 - In an HTTP or HTTPS URL that has a user name but no password, the user name
   is hidden too, because it is often an access token, eg.
@@ -52,7 +53,8 @@ configuration has no value. Then Git's own error is printed first.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 The list of remotes is never colored, so the option applies only to the error
 messages.
@@ -80,7 +82,10 @@ origin  git@github.com:example/project.git (push)
 
 ## See also
 
-- [`git download`](./git-download.md): Download and prune local objects, tags, and branches to match all remotes.
-- [`git tracking`](./git-tracking.md): Same as `git branches` but also shows the names of the tracked upstream branches.
-- [`git upstream`](./git-upstream.md): Show the name of the upstream branch that is tracked by the current branch.
+- [`git download`](./git-download.md): Download and prune local objects, tags,
+  and branches to match all remotes.
+- [`git tracking`](./git-tracking.md): Same as `git branches` but also shows the
+  names of the tracked upstream branches.
+- [`git upstream`](./git-upstream.md): Show the name of the upstream branch that
+  is tracked by the current branch.
 - [git-remote](https://git-scm.com/docs/git-remote)

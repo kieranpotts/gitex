@@ -57,7 +57,8 @@ So each script MUST work on its own. All shared code MUST go in `lib/`.
 
   - `print_info`. Neutral information, to stdout.
   - `print_success`. A completed action, to stdout, prefixed `success:`.
-  - `print_error`. The error that stopped the command, to stderr, prefixed `error:`.
+  - `print_error`. The error that stopped the command, to stderr, prefixed
+    `error:`.
   - `print_warning`. A non-fatal side effect, to stderr, prefixed `warning:`.
   - `print_hint`. Advice on what to do next, to stderr, in cyan.
   - `print_prompt`. The prompt before a `read`.
@@ -93,17 +94,17 @@ So each script MUST work on its own. All shared code MUST go in `lib/`.
   error. It MUST NOT print, `return`, or `exit` until the loop ends. It MUST
   then act in the following order.
 
-  1. Presentation flags such as `--no-color`. `disable_color` only sets a
-     variable, so it is safe to call inside the loop.
+  1.  Presentation flags such as `--no-color`. `disable_color` only sets a
+      variable, so it is safe to call inside the loop.
 
-  2. `--help`, which MUST take precedence over every other option and every
-     usage error.
+  2.  `--help`, which MUST take precedence over every other option and every
+      usage error.
 
-  3. `--version`, where implemented.
+  3.  `--version`, where implemented.
 
-  4. Usage errors.
+  4.  Usage errors.
 
-  5. The command itself.
+  5.  The command itself.
 
 - Contradictory options, including a value-taking option given twice, eg.
   `--name a --name b`, MUST be a usage error rather than "last one wins".

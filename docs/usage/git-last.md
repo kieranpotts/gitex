@@ -15,7 +15,8 @@ $ git last [--no-color]
 
 Run the command in a repository where `HEAD` points to a commit.
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 ## Examples
 
@@ -35,5 +36,6 @@ Date:   Sat Nov 1 09:00:00 2025 +0000
 
 ## See also
 
-- [`git changes`](./git-changes.md) summarizes uncommitted changes or a single commit.
+- [`git changes`](./git-changes.md) summarizes uncommitted changes or a single
+  commit.
 - [`git recent`](./git-recent.md) shows up to 25 commits without paging.

@@ -56,7 +56,8 @@ Options:
 
 - `--message <msg>`, `-m <msg>`: Use the given message, rather than prompting
   for one. Quote a message that contains spaces. Can be given only once.
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -109,7 +110,9 @@ Force-push the branch to replace it, eg. with 'git push --force-with-lease'.
 ## See also
 
 - [`git amend`](./git-amend.md): Amend the last commit with new changes.
-- [`git author`](./git-author.md): Change the author of the last commit or an earlier specified commit.
-- [`git fixup`](./git-fixup.md): Fix something in the most recent commit or an earlier specified commit.
+- [`git author`](./git-author.md): Change the author of the last commit or an
+  earlier specified commit.
+- [`git fixup`](./git-fixup.md): Fix something in the most recent commit or an
+  earlier specified commit.
 - [`git unamend`](./git-unamend.md): Undo the last `git amend` operation.
 - [git-commit](https://git-scm.com/docs/git-commit)

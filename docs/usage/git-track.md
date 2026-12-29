@@ -42,7 +42,8 @@ Options:
 
 - `--all`, `-A`: Stage every change in the whole working tree. This is the
   default if no path is given. It cannot be combined with a path.
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -96,8 +97,11 @@ error: Failed to track 'src/sesion.js'.
 
 ## See also
 
-- [`git untrack`](./git-untrack.md): Stop tracking files, by removing them from the index while keeping them in the working tree.
-- [`git staged`](./git-staged.md): List the files with changes staged for committing.
+- [`git untrack`](./git-untrack.md): Stop tracking files, by removing them from
+  the index while keeping them in the working tree.
+- [`git staged`](./git-staged.md): List the files with changes staged for
+  committing.
 - [`git state`](./git-state.md): Concise view of `git status`.
-- [`git unstage`](./git-unstage.md): Remove all changes from the staging index, keeping them in the working tree.
+- [`git unstage`](./git-unstage.md): Remove all changes from the staging index,
+  keeping them in the working tree.
 - [git-add](https://git-scm.com/docs/git-add)

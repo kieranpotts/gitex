@@ -69,15 +69,16 @@ The command fails in the following cases.
 - The changes conflict with a later commit, or would leave the commit with no
   changes of its own.
 
-- Git cannot create the commit, for example if a pre-commit hook rejects it. Git's
-  own error message is shown above the command's error. If the command had
+- Git cannot create the commit, for example if a pre-commit hook rejects it.
+  Git's own error message is shown above the command's error. If the command had
   staged the changes in the working tree, then they remain staged.
 
 If the working tree is clean, then a message is shown and nothing is changed.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -137,8 +138,10 @@ Force-push the branch to replace it, eg. with 'git push --force-with-lease'.
 ## See also
 
 - [`git amend`](./git-amend.md): Amend the last commit with new changes.
-- [`git reword`](./git-reword.md): Change the message of the last commit, or an earlier specified commit.
-- [`git author`](./git-author.md): Change the author of the last commit or an earlier specified commit.
+- [`git reword`](./git-reword.md): Change the message of the last commit, or an
+  earlier specified commit.
+- [`git author`](./git-author.md): Change the author of the last commit or an
+  earlier specified commit.
 - [`git unamend`](./git-unamend.md): Undo the last `git amend` operation.
 - [git-commit](https://git-scm.com/docs/git-commit)
 - [git-rebase](https://git-scm.com/docs/git-rebase)

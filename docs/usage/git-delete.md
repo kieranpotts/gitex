@@ -35,7 +35,8 @@ try the delete operation again.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -75,6 +76,8 @@ success: Deleted branch 'feature/login' (was 7cf24b8).
 
 ## See also
 
-- [`git fell`](./git-fell.md): Delete all the branches that have been merged into the default branch.
-- [`git branches`](./git-branches.md): List all branches by order of last commit.
+- [`git fell`](./git-fell.md): Delete all the branches that have been merged
+  into the default branch.
+- [`git branches`](./git-branches.md): List all branches by order of last
+  commit.
 - [git-branch `--delete`](https://git-scm.com/docs/git-branch#Documentation/git-branch.txt--d)

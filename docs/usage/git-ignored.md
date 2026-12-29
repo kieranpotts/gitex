@@ -30,7 +30,8 @@ fails if the staging index cannot be read.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 The list of files is never colored. The option applies to the error messages
 only.
@@ -65,9 +66,12 @@ $ git ignored
 
 ## See also
 
-- [`git ignore`](./git-ignore.md): Ignore local changes to tracked files, by marking them "assume unchanged".
-- [`git unignore`](./git-unignore.md): Stop ignoring local changes to tracked files, by clearing their "assume unchanged" mark.
-- [`git untrack`](./git-untrack.md): Stop tracking a file, by removing it from the index while keeping it in the working tree.
+- [`git ignore`](./git-ignore.md): Ignore local changes to tracked files, by
+  marking them "assume unchanged".
+- [`git unignore`](./git-unignore.md): Stop ignoring local changes to tracked
+  files, by clearing their "assume unchanged" mark.
+- [`git untrack`](./git-untrack.md): Stop tracking a file, by removing it from
+  the index while keeping it in the working tree.
 - [`git state`](./git-state.md): Concise view of `git status`.
 - [git-update-index](https://git-scm.com/docs/git-update-index#_using_assume_unchanged_bit)
 - [git-ls-files](https://git-scm.com/docs/git-ls-files)

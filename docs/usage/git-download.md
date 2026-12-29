@@ -78,8 +78,9 @@ tree.
 
 Options:
 
-- `--no-color` \
-  Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`\
+  Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 
 - `--help`, `-h` \
   Show usage instructions.

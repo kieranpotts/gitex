@@ -92,7 +92,9 @@ No branches to delete. None are merged into 'main'.
 
 ## See also
 
-- [`git delete`](./git-delete.md): Delete a local branch, with confirmation if it has unmerged commits.
+- [`git delete`](./git-delete.md): Delete a local branch, with confirmation if
+  it has unmerged commits.
 - [`git default`](./git-default.md): Show the name of the default branch.
-- [`git branches`](./git-branches.md): List all branches by order of last commit.
+- [`git branches`](./git-branches.md): List all branches by order of last
+  commit.
 - [git-branch `--merged`](https://git-scm.com/docs/git-branch#Documentation/git-branch.txt---mergedcommit)

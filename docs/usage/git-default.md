@@ -66,5 +66,6 @@ main
 ## See also
 
 - [`git current`](./git-current.md): Show the name of the current branch.
-- [`git fell`](./git-fell.md): Delete all the local branches that have already been merged into the default branch.
+- [`git fell`](./git-fell.md): Delete all the local branches that have already
+  been merged into the default branch.
 - [git-remote](https://git-scm.com/docs/git-remote)

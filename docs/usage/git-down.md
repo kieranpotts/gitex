@@ -61,7 +61,8 @@ merge, rebase, cherry-pick, or revert is in progress.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -109,8 +110,12 @@ Nothing was changed. To resolve the conflicts by hand, run 'git pull --rebase'.
 
 ## See also
 
-- [`git up`](./git-up.md): Push new commits up to the tracked upstream branch, the mirror of `git down`.
-- [`git sync`](./git-sync.md): Sync the current branch with its upstream branch, pulling and then pushing.
-- [`git tracking`](./git-tracking.md): List all local branches, with the upstream branches they track.
-- [`git ff`](./git-ff.md): Fast-forward the current branch to the default branch, or to the specified branch.
+- [`git up`](./git-up.md): Push new commits up to the tracked upstream branch,
+  the mirror of `git down`.
+- [`git sync`](./git-sync.md): Sync the current branch with its upstream branch,
+  pulling and then pushing.
+- [`git tracking`](./git-tracking.md): List all local branches, with the
+  upstream branches they track.
+- [`git ff`](./git-ff.md): Fast-forward the current branch to the default
+  branch, or to the specified branch.
 - [git-pull `--rebase`](https://git-scm.com/docs/git-pull#Documentation/git-pull.txt---rebasefalsetruemergesinteractive)

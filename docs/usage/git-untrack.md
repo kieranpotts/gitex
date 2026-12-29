@@ -42,7 +42,8 @@ Git repository, in a bare repository, or inside a `.git` directory.
 
 Options:
 
-- `--no-color`: Disable colored output. See [Colored output](../configuration.md#colored-output).
+- `--no-color`: Disable colored output. See
+  [Colored output](../configuration.md#colored-output).
 - `--help`, `-h`: Show usage instructions.
 
 ## Examples
@@ -95,9 +96,14 @@ error: Failed to untrack 'notes.txt'.
 
 ## See also
 
-- [`git track`](./git-track.md): Start tracking new files, by staging them in the index.
-- [`git unstage`](./git-unstage.md): Remove changes from the staging index, without untracking any files. Use it to undo `git track` for changes to files that should stay tracked.
-- [`git ignore`](./git-ignore.md): Keep a file tracked, but ignore local changes made to it.
-- [`git staged`](./git-staged.md): List the files with changes staged for committing.
+- [`git track`](./git-track.md): Start tracking new files, by staging them in
+  the index.
+- [`git unstage`](./git-unstage.md): Remove changes from the staging index,
+  without untracking any files. Use it to undo `git track` for changes to files
+  that should stay tracked.
+- [`git ignore`](./git-ignore.md): Keep a file tracked, but ignore local changes
+  made to it.
+- [`git staged`](./git-staged.md): List the files with changes staged for
+  committing.
 - [`git state`](./git-state.md): Concise view of `git status`.
 - [git-rm](https://git-scm.com/docs/git-rm)
