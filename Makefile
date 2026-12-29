@@ -3,13 +3,14 @@
 # same-named script in `run/`.
 #
 
-.PHONY: install check fix help
+.PHONY: install check fix format help
 
 help:
 	@echo "Available targets:"
 	@echo "  install  - Install project dependencies"
 	@echo "  check    - Run all static and runtime tests"
 	@echo "  fix      - Run all automated fixes"
+	@echo "  format   - Format the Markdown files"
 	@echo "  help     - Show this help message"
 
 install:
@@ -20,3 +21,6 @@ check:
 
 fix:
 	./run/fix
+
+format:
+	./run/format

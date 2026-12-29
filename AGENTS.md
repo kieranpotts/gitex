@@ -34,9 +34,9 @@ potentially destructive and may rewrite commit history.
   registration is needed. The user just needs to drop these files into their
   `PATH` to enable each Git alias.
 
-- **`lib/`** — Shared shell components sourced by `bin/` scripts: `print.sh`
-  for messaging helpers; `ansi-codes.sh` for color variables; `log.sh` for the
-  log commands; `pipeline.sh` for the pipeline workflow commands; `semver.sh` for
+- **`lib/`** — Shared shell components sourced by `bin/` scripts: `print.sh` for
+  messaging helpers; `ansi-codes.sh` for color variables; `log.sh` for the log
+  commands; `pipeline.sh` for the pipeline workflow commands; `semver.sh` for
   semantic versions.
 
 - **`docs/`** — Markdown documentation, including per-command usage docs
@@ -69,6 +69,9 @@ There is nothing to build - `bin/` scripts ship as source, installed by putting
   after any change to `mise.toml`, `pyproject.toml`, or `poetry.lock`. Run it by
   hand, in the workspace devcontainer too, which installs no repository's
   dependencies.
+
+- **`make format`** — Format the Markdown files, in place. To format only some
+  files, run `./run/format <file>...` directly.
 
 ## Rules
 
