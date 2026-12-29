@@ -26,3 +26,5 @@ jobs:
 
       - name: Validate new commit messages
         uses: kieranpotts/actions/validate-commit-messages@latest/dev
+        with:
+          allow-flags: DRAFT
